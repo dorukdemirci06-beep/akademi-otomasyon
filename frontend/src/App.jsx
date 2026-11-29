@@ -48,6 +48,7 @@ function App() {
           setMaintenanceInfo(res.data);
         } else {
           setMaintenanceInfo(null);
+          setBypassMaintenance(false);
         }
       } catch (e) {
         console.error('Maintenance check failed', e);
@@ -55,7 +56,31 @@ function App() {
         setMaintenanceChecking(false);
       }
     };
+
+    const handleMaintenanceEvent = (e) => {
+      if (e.detail && e.detail.is_maintenance_mode) {
+        setMaintenanceInfo(e.detail);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkStatus();
+      }
+    };
+
     checkStatus();
+    const intervalId = setInterval(checkStatus, 10000);
+    window.addEventListener('focus', checkStatus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('maintenance-mode-active', handleMaintenanceEvent);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', checkStatus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('maintenance-mode-active', handleMaintenanceEvent);
+    };
   }, []);
 
   const handleLogout = () => {

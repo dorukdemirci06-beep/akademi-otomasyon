@@ -174,6 +174,23 @@ API.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+
+    // Eğer sistem bakım moduna alınmışsa (503 Service Unavailable), açık ekranı anında bakım moduna geçir
+    if (error.response && error.response.status === 503) {
+      const detail = error.response.data?.detail;
+      if (detail && typeof detail === 'object' && detail.is_maintenance_mode) {
+        window.dispatchEvent(new CustomEvent('maintenance-mode-active', { detail }));
+      } else {
+        window.dispatchEvent(new CustomEvent('maintenance-mode-active', {
+          detail: {
+            is_maintenance_mode: true,
+            maintenance_message: 'Sistemimizde bakım ve güncelleme çalışmaları yapılmaktadır. Kısa süre sonra tekrar hizmetinizde olacağız.',
+            maintenance_end_time: ''
+          }
+        }));
+      }
+      return Promise.reject(error);
+    }
     
     // Eğer hata 401 ise ve daha önce tekrar denenmemişse
     if (error.response && error.response.status === 401 && !originalRequest._retry) {

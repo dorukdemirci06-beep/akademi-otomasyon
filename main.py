@@ -151,6 +151,17 @@ def get_current_user(
             detail="Kullanıcı bulunamadı.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if (user.kullanici_adi or "").lower() != "doruk":
+        active_maint = db.query(models.Akademi).filter(models.Akademi.is_maintenance_mode == True).first()
+        if active_maint:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "is_maintenance_mode": True,
+                    "maintenance_message": getattr(active_maint, "maintenance_message", None) or "Sistemimizde bakım ve güncelleme çalışmaları yapılmaktadır. Kısa süre sonra tekrar hizmetinizde olacağız.",
+                    "maintenance_end_time": getattr(active_maint, "maintenance_end_time", None) or ""
+                }
+            )
     if token_akademi:
         db.expunge(user)
         user.akademi_adi = token_akademi
