@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Search, UserMinus, UserCheck, BookPlus, ArrowUpDown, Users, UserX, X,
- ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle } from 'lucide-react';
-import { getOgrenciler, createOgrenci, updateOgrenciDurum, updateOgrenciInfo, kaydetOgrenciSinif, getOgrenciSiniflar, getSiniflar, deleteOgrenciSinif } from '../services/api';
+ ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2 } from 'lucide-react';
+import { getOgrenciler, createOgrenci, deleteOgrenci, updateOgrenciDurum, updateOgrenciInfo, kaydetOgrenciSinif, getOgrenciSiniflar, getSiniflar, deleteOgrenciSinif } from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
 import CustomDatePicker from '../components/CustomDatePicker';
@@ -217,6 +217,25 @@ const Kayit = () => {
  setEditId(ogrenci.id);
  setIsEditing(true);
  setShowModal(true);
+ };
+
+ const handleDeleteOgrenci = (id, name) => {
+ openConfirm({
+ title: 'Öğrenci Kaydını Kalıcı Olarak Sil',
+ message: `"${name}" isimli pasif öğrenciyi ve ilişkili tüm ders, yoklama ve ödeme kayıtlarını kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`,
+ type: 'danger',
+ confirmText: 'Evet, Kalıcı Olarak Sil',
+ onConfirm: async () => {
+ try {
+ await deleteOgrenci(id);
+ showToast(`"${name}" isimli öğrenci kaydı silindi.`);
+ fetchOgrenciler();
+ } catch (err) {
+ console.error('Öğrenci silme hatası:', err);
+ showToast('Öğrenci silinirken bir hata oluştu.', 'error');
+ }
+ }
+ });
  };
 
  const handleToggleDurum = (id, name, currentDurum) => {
@@ -585,6 +604,7 @@ const Kayit = () => {
  <span className="hidden xl:inline">Pasife Al</span>
  </button>
  ) : (
+ <>
  <button
  type="button"
  onClick={() => handleToggleDurum(o.id, `${o.isim} ${o.soyisim}`, o.durum)}
@@ -594,6 +614,16 @@ const Kayit = () => {
  <UserCheck className="w-3.5 h-3.5" />
  <span className="hidden xl:inline">Aktifleştir</span>
  </button>
+ <button
+ type="button"
+ onClick={() => handleDeleteOgrenci(o.id, `${o.isim} ${o.soyisim}`)}
+ className="px-2 py-1.5 text-xs font-semibold rounded-full transition inline-flex items-center gap-1 cursor-pointer bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm"
+ title="Pasif Öğrenciyi Kalıcı Olarak Sil"
+ >
+ <Trash2 className="w-3.5 h-3.5" />
+ <span className="hidden xl:inline">Sil</span>
+ </button>
+ </>
  )}
 
  <div className="pl-0.5 text-slate-400 shrink-0">
@@ -814,9 +844,14 @@ const Kayit = () => {
                  <button onClick={() => handleEkDersEkle(o)} className="py-2 flex items-center justify-center -transparent rounded-full font-bold gap-1 transition bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
                    <BookOpen className="w-3.5 h-3.5" /> Ders Ekle
                  </button>
-                 <button onClick={() => handleToggleDurum(o.id, `${o.isim} ${o.soyisim}`, o.durum)} className="col-span-2 py-2 flex items-center justify-center bg-slate-100 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700/50 rounded-full font-bold gap-1 transition">
+                 <button onClick={() => handleToggleDurum(o.id, `${o.isim} ${o.soyisim}`, o.durum)} className={`${o.durum === 'Pasif' ? 'col-span-1' : 'col-span-2'} py-2 flex items-center justify-center bg-slate-100 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700/50 rounded-full font-bold gap-1 transition`}>
                    {o.durum === 'Aktif' ? 'Pasife Al' : 'Aktifleştir'}
                  </button>
+                 {o.durum === 'Pasif' && (
+                   <button onClick={() => handleDeleteOgrenci(o.id, `${o.isim} ${o.soyisim}`)} className="col-span-1 py-2 flex items-center justify-center bg-rose-600 hover:bg-rose-700 text-white rounded-full font-bold gap-1 transition shadow-sm">
+                     <Trash2 className="w-3.5 h-3.5" /> Sil
+                   </button>
+                 )}
                </div>
              </div>
            )}

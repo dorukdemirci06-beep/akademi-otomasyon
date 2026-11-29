@@ -901,13 +901,18 @@ def create_odeme(
     # Taksitli Ödeme Mantığı (taksit_sayisi > 1)
     if odeme.taksit_sayisi and odeme.taksit_sayisi > 1:
         taksit_adedi = odeme.taksit_sayisi
-        tutar_per_taksit = round(odeme.tutar / taksit_adedi, 2)
+        toplam_tam = round(float(odeme.tutar or 0))
+        base_taksit = int(round((toplam_tam / taksit_adedi) / 50.0) * 50)
+        if base_taksit <= 0 or base_taksit * (taksit_adedi - 1) >= toplam_tam:
+            base_taksit = int(toplam_tam // taksit_adedi)
+        son_taksit = toplam_tam - (base_taksit * (taksit_adedi - 1))
         
         tarih_listesi = odeme.taksit_tarihleri or []
         tutar_listesi = odeme.taksit_tutar_listesi or []
 
         for i in range(taksit_adedi):
-            cur_tutar = tutar_listesi[i] if i < len(tutar_listesi) else tutar_per_taksit
+            default_tutar = float(son_taksit if i == taksit_adedi - 1 else base_taksit)
+            cur_tutar = round(float(tutar_listesi[i])) if i < len(tutar_listesi) and tutar_listesi[i] is not None else default_tutar
             if i < len(tarih_listesi):
                 cur_tarih = parse_date_str(tarih_listesi[i])
             else:
@@ -1092,10 +1097,9 @@ def odeme_tahsil_et(
 
     db.flush()
 
-    # Aylık ödeme için 4 hafta sonraki ödeme alındı işaretlendiğinde o tarihten 4 hafta sonrası için tekrar alınacak ödeme oluştur
+    # Aylık ödeme için 4 hafta sonraki ödeme alındı işaretlendiğinde, gecikmeli alınsa bile ORİJİNAL vade tarihinden (eski_tarih) 4 hafta (28 gün) sonrasına yeni alacak oluştur
     if odeme.odeme_periyodu == "Aylık" and (not odeme.taksit_sayisi or odeme.taksit_sayisi <= 1):
-        # Hesaplama tarihi: eski_tarih veya güncellenen ödeme tarihi baz alınır
-        baz_tarih = eski_tarih if (eski_tarih and eski_tarih > odeme.tarih) else odeme.tarih
+        baz_tarih = eski_tarih if eski_tarih else odeme.tarih
         yeni_tarih = baz_tarih + timedelta(days=28)
 
         # Bu ödeme DIŞINDA, gelecekte bekleyen/gecikmiş başka bir ödeme var mı kontrol et
@@ -1103,7 +1107,7 @@ def odeme_tahsil_et(
             models.Odeme.ogrenci_id == odeme.ogrenci_id,
             models.Odeme.id != odeme.id,
             models.Odeme.durum.in_(["Bekliyor", "Gecikti"]),
-            models.Odeme.tarih >= (odeme.tarih + timedelta(days=1))
+            models.Odeme.tarih >= (baz_tarih + timedelta(days=1))
         ).first()
 
         if not mevcut_gelecek:

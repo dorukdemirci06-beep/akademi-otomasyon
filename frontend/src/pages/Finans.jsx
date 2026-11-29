@@ -98,8 +98,22 @@ const Finans = () => {
  aciklama: '',
  });
 
- // Taksit Tarihleri State
+ // Taksit Tarihleri ve Tutarları State
  const [taksitTarihleri, setTaksitTarihleri] = useState([getTodayString()]);
+ const [taksitTutarlari, setTaksitTutarlari] = useState(['']);
+
+ const splitTutarIntoIntegers = (totalVal, count) => {
+ const total = Math.round(parseFloat(totalVal) || 0);
+ const n = Math.max(1, parseInt(count) || 1);
+ if (total <= 0) return Array(n).fill('');
+ if (n === 1) return [total];
+ let base = Math.round((total / n) / 50) * 50;
+ if (base <= 0 || base * (n - 1) >= total) {
+   base = Math.floor(total / n);
+ }
+ const last = total - base * (n - 1);
+ return Array.from({ length: n }, (_, idx) => (idx === n - 1 ? last : base));
+ };
 
  useEffect(() => {
  fetchOgrencilerVeOdemeler();
@@ -143,6 +157,7 @@ const Finans = () => {
 
  const now = new Date();
  now.setHours(23, 59, 59, 999);
+ const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
  const enrichedOgrenciler = rawOgrenciler.map((o) => {
  const studentOdemeler = odemelerList.filter((p) => Number(p.ogrenci_id) === Number(o.id));
@@ -161,6 +176,23 @@ const Finans = () => {
  return false;
  });
 
+ // 7 gün içinde yaklaşan ödeme kontrolü
+ let minApproachingDays = null;
+ const hasApproaching = studentOdemeler.some((p) => {
+ if (p.durum === 'Bekliyor' || p.durum === 'Gecikti') {
+ if (!p.tarih) return false;
+ const pDate = new Date(p.tarih);
+ if (pDate > now && pDate <= sevenDaysLater) {
+ const diffDays = Math.max(1, Math.ceil((pDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+ if (minApproachingDays === null || diffDays < minApproachingDays) {
+ minApproachingDays = diffDays;
+ }
+ return true;
+ }
+ }
+ return false;
+ });
+
  // En yakın bekleyen vade tarihi
  const bekleyenler = studentOdemeler.filter((p) => p.durum === 'Bekliyor' || p.durum === 'Gecikti');
  bekleyenler.sort((a, b) => new Date(a.tarih || 0) - new Date(b.tarih || 0));
@@ -170,6 +202,8 @@ const Finans = () => {
  ...o, 
  son_odeme_tarihi: sonOdeme,
  gecikmis_odeme_var_mi: hasOverdue,
+ yaklasan_odeme_var_mi: hasApproaching,
+ yaklasan_gun_sayisi: minApproachingDays,
  en_yakin_vade_tarihi: enYakinVade,
  bekleyen_odeme_sayisi: bekleyenler.length
  };
@@ -220,6 +254,48 @@ const Finans = () => {
  setTaksitTarihleri(updated);
  };
 
+ const handleMainTutarChange = (valStr) => {
+ setOdemeData((prev) => {
+ const nextTutar = valStr;
+ setTaksitTutarlari(splitTutarIntoIntegers(nextTutar, prev.taksit_sayisi));
+ return { ...prev, tutar: nextTutar };
+ });
+ };
+
+ const handleTaksitSayisiChange = (newCountVal) => {
+ const count = Number(newCountVal) || 1;
+ setOdemeData((prev) => {
+ setTaksitTutarlari(splitTutarIntoIntegers(prev.tutar, count));
+ return { ...prev, taksit_sayisi: count };
+ });
+ };
+
+ const handleTaksitTutarChange = (index, valStr) => {
+ const count = parseInt(odemeData.taksit_sayisi) || 1;
+ const updated = Array.from({ length: count }, (_, i) => taksitTutarlari[i] ?? '');
+ const numericVal = valStr === '' ? '' : Math.max(0, Math.round(Number(valStr) || 0));
+ updated[index] = numericVal;
+
+ const totalTarget = Math.round(parseFloat(odemeData.tutar) || 0);
+ const sumUpToIndex = updated
+   .slice(0, index + 1)
+   .reduce((acc, v) => acc + (Number(v) || 0), 0);
+
+ if (totalTarget > 0 && index < count - 1 && sumUpToIndex <= totalTarget) {
+   const remainingTotal = totalTarget - sumUpToIndex;
+   const remainingCount = count - (index + 1);
+   const remSplit =remainingTotal > 0 ? splitTutarIntoIntegers(remainingTotal, remainingCount) : Array(remainingCount).fill(0);
+   for (let j = index + 1; j < count; j++) {
+     updated[j] = remSplit[j - (index + 1)];
+   }
+ } else {
+   const newSum = updated.reduce((acc, v) => acc + (Number(v) || 0), 0);
+   setOdemeData((prev) => ({ ...prev, tutar: newSum > 0 ? String(newSum) : '' }));
+ }
+
+ setTaksitTutarlari(updated);
+ };
+
  const handleOdemeSubmit = async (e) => {
  e.preventDefault();
  if (!odemeData.ogrenci_id || !odemeData.tutar) {
@@ -227,19 +303,27 @@ const Finans = () => {
  return;
  }
  const targetStudentId = Number(odemeData.ogrenci_id);
+ const count = Number(odemeData.taksit_sayisi) || 1;
+ const cleanTaksitTutarlari = count > 1
+   ? Array.from({ length: count }, (_, i) => Math.round(Number(taksitTutarlari[i]) || 0))
+   : null;
+ const finalTutar = count > 1
+   ? cleanTaksitTutarlari.reduce((acc, v) => acc + v, 0)
+   : Math.round(Number(odemeData.tutar) || 0);
  try {
  await createOdeme({
  ogrenci_id: targetStudentId,
- tutar: Number(odemeData.tutar),
+ tutar: finalTutar,
  odeme_turu: odemeData.odeme_turu,
  odeme_periyodu: odemeData.odeme_periyodu,
- taksit_sayisi: Number(odemeData.taksit_sayisi),
+ taksit_sayisi: count,
  tarih: odemeData.tarih,
  odeme_yontemi: odemeData.odeme_yontemi,
  durum: odemeData.durum,
  sinif_adi: odemeData.sinif_adi || null,
  eklenecek_ders_hakki: Number(odemeData.eklenecek_ders_hakki || 0),
- taksit_tarihleri: odemeData.taksit_sayisi > 1 ? taksitTarihleri : null,
+ taksit_tarihleri: count > 1 ? taksitTarihleri : null,
+ taksit_tutar_listesi: cleanTaksitTutarlari,
  aciklama: odemeData.aciklama || null,
  });
  showToast('✅ Ödeme başarıyla işlendi! Detay & Taksitler açılıyor...');
@@ -256,6 +340,7 @@ const Finans = () => {
  durum: 'Ödendi',
  aciklama: '',
  });
+ setTaksitTutarlari(['']);
  setOgrenciSiniflari([]);
  setModalTab('tumu');
  await fetchOgrencilerVeOdemeler(targetStudentId);
@@ -409,6 +494,7 @@ const Finans = () => {
  const filteredOgrenciler = ogrenciler.filter((o) => {
  // Vade Filtresi
  if (vadeFilter === 'gecikmis' && !o.gecikmis_odeme_var_mi) return false;
+ if (vadeFilter === 'yaklasan' && !o.yaklasan_odeme_var_mi) return false;
  if (vadeFilter === 'bekleyen' && o.bekleyen_odeme_sayisi === 0) return false;
  if (vadeFilter === 'sorunsuz' && o.bekleyen_odeme_sayisi > 0) return false;
 
@@ -499,6 +585,7 @@ const Finans = () => {
 
  const nowTime = new Date();
  nowTime.setHours(23, 59, 59, 999);
+ const sevenDaysTime = new Date(nowTime.getTime() + 7 * 24 * 60 * 60 * 1000);
 
  const allBekleyenOdemeler = odemeler.filter((p) => p.durum === 'Bekliyor' || p.durum === 'Gecikti');
  allBekleyenOdemeler.sort((a, b) => new Date(a.tarih || 0) - new Date(b.tarih || 0));
@@ -721,14 +808,15 @@ const Finans = () => {
  </div>
 
  <div>
- <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Ödenecek Tutar (₺) *</label>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Ödenecek Toplam Tutar (₺) *</label>
  <input
  type="number"
- step="0.01"
+ step="1"
+ min="0"
  required
- placeholder="1500.00"
+ placeholder="Örn: 13000"
  value={odemeData.tutar}
- onChange={(e) => setOdemeData({ ...odemeData, tutar: e.target.value })}
+ onChange={(e) => handleMainTutarChange(e.target.value)}
  className="w-full px-3.5 py-2.5 neo-input w-full rounded-full text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2eb82e] placeholder-slate-400 dark:placeholder-slate-500"
  />
  </div>
@@ -819,7 +907,7 @@ const Finans = () => {
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Taksit Seçeneği *</label>
  <SearchableSelect
  value={odemeData.taksit_sayisi}
- onChange={(val) => setOdemeData({ ...odemeData, taksit_sayisi: Number(val) })}
+ onChange={(val) => handleTaksitSayisiChange(val)}
  options={[
    { value: 1, label: 'Tek Çekim / Peşin (1 Taksit)' },
    { value: 2, label: '2 Taksit' },
@@ -839,31 +927,57 @@ const Finans = () => {
  />
  </div>
 
- {/* Özelleştirilebilir Taksit Tarihleri Girişi */}
+ {/* Özelleştirilebilir Taksit Tarihleri & Tutarları Girişi */}
  {taksitNum > 1 && (
-  <div className="p-3.5 border rounded-xl space-y-2.5">
-  <div className="flex items-center justify-between border-b pb-2">
- <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+  <div className="p-3.5 border border-slate-200 dark:border-slate-700/80 rounded-2xl space-y-2.5">
+  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700/80 pb-2">
+ <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
  <Calendar className="w-3.5 h-3.5 text-[#0284c7]" />
- <span>Taksit Vade Tarihleri</span>
+ <span>Taksit Vade & Tutarları</span>
  </span>
- <span className="text-[10px] text-slate-400 font-semibold">Taksit Başı: ₺{taksitBasinaTutar}</span>
+ <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
+ Toplam: ₺{formatTL(taksitTutarlari.slice(0, taksitNum).reduce((acc, v) => acc + (Number(v) || 0), 0))}
+ </span>
  </div>
- <div className="space-y-2 max-h-48 overflow-y-auto overflow-x-hidden pr-2">
+ <div className="space-y-2.5 max-h-64 overflow-y-auto overflow-x-hidden pr-1">
  {taksitTarihleri.map((tarihVal, idx) => (
-  <div key={idx} className="flex items-center gap-2">
-  <span className="text-xs font-bold text-slate-400 w-16 text-left shrink-0 whitespace-nowrap">
-  {idx + 1}. Taksit:
+  <div key={idx} className="p-2.5 rounded-xl bg-slate-100/50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+  <div className="flex items-center justify-between">
+  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+  {idx + 1}. Taksit
   </span>
- <CustomDatePicker
- value={tarihVal}
- onChange={(newDate) => handleTaksitTarihChange(idx, newDate)}
- />
-  {idx === 0 && (
-  <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm shrink-0 whitespace-nowrap">
+  {idx === 0 ? (
+  <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#2eb82e] text-white shadow-sm">
   Bugün Alınacak
   </span>
+  ) : (
+  <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sky-500/15 text-sky-600 dark:text-sky-400">
+  Gelecek Vade
+  </span>
   )}
+  </div>
+  <div className="grid grid-cols-12 gap-2 items-center">
+  <div className="col-span-7">
+  <CustomDatePicker
+  value={tarihVal}
+  onChange={(newDate) => handleTaksitTarihChange(idx, newDate)}
+  />
+  </div>
+  <div className="col-span-5 relative">
+  <input
+  type="number"
+  step="1"
+  min="0"
+  placeholder="Tutar"
+  value={taksitTutarlari[idx] ?? ''}
+  onChange={(e) => handleTaksitTutarChange(idx, e.target.value)}
+  className="w-full pl-3 pr-6 py-2.5 neo-input rounded-full text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2eb82e]"
+  />
+  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+  ₺
+  </span>
+  </div>
+  </div>
  </div>
  ))}
  </div>
@@ -961,6 +1075,7 @@ const Finans = () => {
  options={[
    { value: 'hepsi', label: 'Tüm Vade Durumları' },
    { value: 'gecikmis', label: 'Vadesi Gecikenler' },
+   { value: 'yaklasan', label: 'Vadesi Yaklaşanlar (7 Gün)' },
    { value: 'bekleyen', label: 'Ödeme Bekleyenler' },
    { value: 'sorunsuz', label: 'Sorunsuz / Borçsuz' }
  ]}
@@ -1011,6 +1126,7 @@ const Finans = () => {
  sortedOgrenciler.map((o) => {
  const bakiye = o.bakiye || 0;
  const isOverdue = o.gecikmis_odeme_var_mi;
+ const isApproaching = !isOverdue && o.yaklasan_odeme_var_mi;
 
  return (
  <tr 
@@ -1019,6 +1135,8 @@ const Finans = () => {
  className={`cursor-pointer transition ${
  isOverdue 
  ? 'bg-rose-50 dark:bg-rose-950/20 hover:bg-rose-100 dark:hover:bg-rose-950/40 border-l-4 border-l-rose-500' 
+ : isApproaching
+ ? 'bg-amber-50/80 dark:bg-amber-950/20 hover:bg-amber-100/80 dark:hover:bg-amber-950/35 border-l-4 border-l-amber-500'
  : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
  }`}
  >
@@ -1026,8 +1144,14 @@ const Finans = () => {
  <span>{o.isim} {o.soyisim}</span>
  {isOverdue && (
  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 -transparent animate-pulse bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm">
- <AlertTriangle className="w-3 h-3 text-rose-500" />
+ <AlertTriangle className="w-3 h-3 text-white" />
  <span>Vadesi Geldi!</span>
+ </span>
+ )}
+ {isApproaching && (
+ <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 bg-amber-500 hover:bg-amber-600 transition-colors text-white border-transparent shadow-sm">
+ <Clock className="w-3 h-3 text-white" />
+ <span>Yaklaşıyor ({o.yaklasan_gun_sayisi} Gün)</span>
  </span>
  )}
  </td>
@@ -1040,6 +1164,11 @@ const Finans = () => {
  <span className="-transparent text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm">
  <AlertTriangle className="w-3.5 h-3.5" />
  <span>Ödeme Vadesi Gecikti</span>
+ </span>
+ ) : isApproaching ? (
+ <span className="text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 transition-colors text-white border-transparent shadow-sm">
+ <Clock className="w-3.5 h-3.5" />
+ <span>Ödeme Yaklaşıyor ({o.yaklasan_gun_sayisi} Gün Kaldı)</span>
  </span>
  ) : bakiye > 0 ? (
  <span className="text-[#2eb82e] -transparent text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm">
@@ -1083,13 +1212,14 @@ const Finans = () => {
     sortedOgrenciler.map((o) => {
       const bakiye = o.bakiye || 0;
       const isOverdue = o.gecikmis_odeme_var_mi;
+      const isApproaching = !isOverdue && o.yaklasan_odeme_var_mi;
 
       return (
         <div
           key={o.id}
           onClick={() => setSelectedOgrenci(o)}
           className={`neo-card p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3 shadow-sm bg-white dark:bg-[#15181e] cursor-pointer transition ${
-            isOverdue ? '!border-l-4 !border-l-rose-500' : ''
+            isOverdue ? '!border-l-4 !border-l-rose-500' : isApproaching ? '!border-l-4 !border-l-amber-500' : ''
           }`}
         >
           <div className="flex justify-between items-start border-b pb-2 border-slate-100 dark:border-slate-800/60">
@@ -1099,6 +1229,12 @@ const Finans = () => {
                 {isOverdue && (
                   <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-1 -transparent animate-pulse bg-rose-600 text-white shadow-sm">
                     <AlertTriangle className="w-3 h-3" />
+                  </span>
+                )}
+                {isApproaching && (
+                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-1 bg-amber-500 text-white shadow-sm">
+                    <Clock className="w-3 h-3" />
+                    <span>{o.yaklasan_gun_sayisi}g</span>
                   </span>
                 )}
               </span>
@@ -1122,6 +1258,10 @@ const Finans = () => {
               {isOverdue ? (
                 <span className="-transparent text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-rose-600 text-white shadow-sm">
                   <AlertTriangle className="w-3 h-3" /> Gecikti
+                </span>
+              ) : isApproaching ? (
+                <span className="text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-amber-500 text-white shadow-sm">
+                  <Clock className="w-3 h-3" /> Yaklaşıyor ({o.yaklasan_gun_sayisi} Gün)
                 </span>
               ) : bakiye > 0 ? (
                 <span className="text-[#2eb82e] -transparent text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-[#2eb82e] text-white shadow-sm">
@@ -1284,6 +1424,10 @@ const Finans = () => {
  <span className="text-red-400 font-bold flex items-center gap-1">
  <AlertTriangle className="w-3.5 h-3.5" /> Gecikmiş Alacak Var
  </span>
+ ) : studentBekleyenler.some(p => p.tarih && new Date(p.tarih) > nowTime && new Date(p.tarih) <= sevenDaysTime) ? (
+ <span className="text-amber-500 font-bold flex items-center gap-1">
+ <Clock className="w-3.5 h-3.5" /> Ödeme Yaklaşıyor
+ </span>
  ) : (
  <span className="text-slate-700 dark:text-slate-300 font-bold">Zamanında / Temiz</span>
  )}
@@ -1332,20 +1476,24 @@ const Finans = () => {
 
  {/* Inline Tahsil Et Dialog Box */}
  {tahsilatModalOdeme && (
- <div className="p-4 rounded-full space-y-3 animate-in fade-in duration-200 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm">
- <div className="flex items-center justify-between border-b border-emerald-800/80 pb-2">
- <h3 className="text-xs font-bold text-emerald-200 flex items-center gap-1.5">
- <Check className="w-4 h-4 text-[#2eb82e]" />
+ <div className="neo-card p-5 rounded-2xl border border-emerald-500/30 space-y-4 animate-in fade-in duration-200">
+ <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700/70 pb-3">
+ <h3 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+ <CheckCircle className="w-4 h-4 text-[#2eb82e]" />
  <span>Taksit / Gelecek Ödemeyi Tahsil Et</span>
  </h3>
- <button onClick={() => setTahsilatModalOdeme(null)} className="text-emerald-400 hover:text-emerald-100">
+ <button
+ type="button"
+ onClick={() => setTahsilatModalOdeme(null)}
+ className="p-1 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+ >
  <X className="w-4 h-4" />
  </button>
  </div>
- <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+ <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end">
  <div>
- <span className="text-slate-700 dark:text-slate-300 block mb-1 font-semibold">Tutar</span>
- <span className="text-xs font-bold text-white px-3 border rounded-full flex items-center h-[38px]">
+ <span className="text-slate-700 dark:text-slate-300 block mb-1.5 font-semibold">Tutar</span>
+ <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 px-3.5 neo-input rounded-full flex items-center h-[40px]">
  ₺{formatTL(tahsilatModalOdeme.tutar)}
  </span>
  </div>
@@ -1357,7 +1505,7 @@ const Finans = () => {
  />
  </div>
  <div>
- <span className="text-slate-700 dark:text-slate-300 block mb-1 font-semibold">Ödeme Yöntemi</span>
+ <span className="text-slate-700 dark:text-slate-300 block mb-1.5 font-semibold">Ödeme Yöntemi</span>
  <SearchableSelect
  value={tahsilatYontemi}
  onChange={(val) => setTahsilatYontemi(val)}
@@ -1371,26 +1519,28 @@ const Finans = () => {
  />
  </div>
  <div>
- <span className="text-slate-700 dark:text-slate-300 block mb-1 font-semibold">Ödeme Açıklaması</span>
+ <span className="text-slate-700 dark:text-slate-300 block mb-1.5 font-semibold">Ödeme Açıklaması</span>
  <input
  type="text"
  value={tahsilatAciklama}
  onChange={(e) => setTahsilatAciklama(e.target.value)}
  placeholder="Örn: 2. Taksit"
- className="w-full px-3 neo-input w-full rounded-full text-xs font-bold text-slate-900 dark:text-slate-100 h-[38px] focus:outline-none focus:border-[#2eb82e]"
+ className="w-full px-3.5 neo-input rounded-full text-xs font-bold text-slate-900 dark:text-slate-100 h-[40px] focus:outline-none focus:border-[#2eb82e]"
  />
  </div>
  </div>
- <div className="flex justify-end gap-2 pt-1">
+ <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/70">
  <button
+ type="button"
  onClick={() => setTahsilatModalOdeme(null)}
- className="px-3 py-1.5 text-slate-700 dark:text-slate-300 hover: text-xs font-semibold rounded-full"
+ className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold rounded-full transition cursor-pointer"
  >
  İptal
  </button>
  <button
+ type="button"
  onClick={handleTahsilEtSubmit}
- className="px-4 py-1.5 text-white text-xs font-bold rounded-full flex items-center gap-1.5 neo-button-primary"
+ className="px-4 py-2 bg-[#2eb82e] hover:bg-[#269926] text-white text-xs font-bold rounded-full flex items-center gap-1.5 shadow-sm transition cursor-pointer"
  >
  <CheckCircle className="w-3.5 h-3.5" />
  <span>Tahsilatı Onayla</span>
@@ -1430,11 +1580,20 @@ const Finans = () => {
  </thead>
  <tbody className="divide-y divide-slate-700/60 font-semibold">
  {studentBekleyenler.map((p) => {
- const isPastDue = p.tarih && new Date(p.tarih) <= nowTime;
+ const pDate = p.tarih ? new Date(p.tarih) : null;
+ const isPastDue = pDate && pDate <= nowTime;
+ const isApproaching = pDate && pDate > nowTime && pDate <= sevenDaysTime;
+ const kalanGun = isApproaching ? Math.max(1, Math.ceil((pDate.getTime() - nowTime.getTime()) / (1000 * 60 * 60 * 24))) : null;
  return (
  <tr 
  key={p.id} 
- className={isPastDue ? 'bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'}
+ className={
+   isPastDue
+     ? 'bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300'
+     : isApproaching
+     ? 'bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+     : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
+ }
  >
  <td className="py-3 px-3.5 font-bold">
  {p.tarih ? new Date(p.tarih).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'}
@@ -1448,6 +1607,11 @@ const Finans = () => {
  <span className="text-[10px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm">
  <AlertTriangle className="w-3 h-3" />
  <span>Vadesi Gecikti</span>
+ </span>
+ ) : isApproaching ? (
+ <span className="text-[10px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 transition-colors text-white border-transparent shadow-sm">
+ <Clock className="w-3 h-3" />
+ <span>Yaklaşıyor ({kalanGun} Gün)</span>
  </span>
  ) : (
  <span className="text-[10px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
