@@ -142,9 +142,9 @@ const Kayit = () => {
  }
  };
 
- const fetchOgrenciler = async () => {
+ const fetchOgrenciler = async (silent = false) => {
  try {
- setLoading(true);
+ if (!silent && ogrenciler.length === 0) setLoading(true);
  const res = await getOgrenciler();
  const list = res.data || [];
  
@@ -169,11 +169,14 @@ const Kayit = () => {
  e.preventDefault();
  try {
  if (isEditing && editId) {
- await updateOgrenciInfo(editId, formData);
- showToast('Öğrenci bilgileri başarıyla güncellendi!');
+ const targetEditId = editId;
+ const updatedSnapshot = { ...formData };
+ setOgrenciler(prev => prev.map(o => o.id === targetEditId ? { ...o, ...updatedSnapshot } : o));
  setShowModal(false);
  setIsEditing(false);
  setEditId(null);
+ showToast('Öğrenci bilgileri başarıyla güncellendi!');
+ await updateOgrenciInfo(targetEditId, updatedSnapshot);
  setFormData({
  isim: '', soyisim: '', tc: '', dogum_tarihi: '', meslek: '', telefon: '', eposta: '', adres: '',
  sinif_adi: '',
@@ -181,7 +184,6 @@ const Kayit = () => {
     birincil_veli: 'Kendisi', anne_isim: '', anne_tc: '', anne_telefon: '',
  anne_eposta: '', anne_meslek: '', baba_isim: '', baba_tc: '', baba_telefon: '', baba_eposta: '', baba_meslek: ''
  });
- fetchOgrenciler();
  } else {
  const response = await createOgrenci(formData);
  showToast('Öğrenci ve veli bilgileri başarıyla kaydedildi!');
@@ -226,12 +228,13 @@ const Kayit = () => {
  type: 'danger',
  confirmText: 'Evet, Kalıcı Olarak Sil',
  onConfirm: async () => {
+ setOgrenciler(prev => prev.filter(o => o.id !== id));
+ showToast(`"${name}" isimli öğrenci kaydı silindi.`);
  try {
  await deleteOgrenci(id);
- showToast(`"${name}" isimli öğrenci kaydı silindi.`);
- fetchOgrenciler();
  } catch (err) {
  console.error('Öğrenci silme hatası:', err);
+ fetchOgrenciler(true);
  showToast('Öğrenci silinirken bir hata oluştu.', 'error');
  }
  }
@@ -251,11 +254,12 @@ const Kayit = () => {
  type: isPasif ? 'info' : 'warning',
  confirmText: isPasif ? 'Aktife Al' : 'Pasife Al',
  onConfirm: async () => {
+ setOgrenciler(prev => prev.map(o => o.id === id ? { ...o, durum: newDurum } : o));
  try {
  await updateOgrenciDurum(id, newDurum);
- fetchOgrenciler();
  } catch (err) {
  console.error('Durum güncelleme hatası:', err);
+ fetchOgrenciler(true);
  }
  }
  });

@@ -98,6 +98,7 @@ class Sinif(Base):
     # İlişkiler
     ogrenciler = relationship("OgrenciSinif", back_populates="sinif")
     yoklamalar = relationship("Yoklama", back_populates="sinif")
+    ders_programi = relationship("DersProgrami", back_populates="sinif")
     derslik = relationship("Derslik")
 
     @property
@@ -166,7 +167,7 @@ class DersProgrami(Base):
     derslik_id = Column(Integer, ForeignKey("derslikler.id"), nullable=True)
 
     # İlişkiler
-    sinif = relationship("Sinif")
+    sinif = relationship("Sinif", back_populates="ders_programi")
     derslik = relationship("Derslik")
 
 

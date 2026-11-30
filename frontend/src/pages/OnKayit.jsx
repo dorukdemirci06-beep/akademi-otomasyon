@@ -204,10 +204,12 @@ const OnKayit = () => {
  }
  try {
  setSubmitting(true);
- await updateOnKayit(editFormData.id, editFormData);
- showToast('Kayıt başarıyla güncellendi.');
+ const targetId = editFormData.id;
+ const snapshot = { ...editFormData };
+ setKayitlar(prev => prev.map(k => k.id === targetId ? { ...k, ...snapshot } : k));
  setShowEditModal(false);
- fetchKayitlar();
+ showToast('Kayıt başarıyla güncellendi.');
+ await updateOnKayit(targetId, snapshot);
  } catch (err) {
  console.error('Kayıt güncellenemedi:', err);
  showToast('Kayıt güncellenirken hata oluştu.', 'error');
@@ -259,9 +261,9 @@ const OnKayit = () => {
  };
 
 
- const fetchKayitlar = async () => {
+ const fetchKayitlar = async (silent = false) => {
  try {
- setLoading(true);
+ if (!silent && kayitlar.length === 0) setLoading(true);
  const res = await getOnKayitlar();
  setKayitlar(res.data || []);
  } catch (err) {
@@ -294,6 +296,9 @@ const OnKayit = () => {
  try {
  setSubmitting(true);
  const res = await createOnKayit(formData);
+ if (res?.data) {
+   setKayitlar(prev => [res.data, ...prev]);
+ }
  showToast(`${res.data.ogrenci_adi} ${res.data.ogrenci_soyadi} ön kaydı başarıyla oluşturuldu!`);
  
  setIsCustomBrans(false);
@@ -311,7 +316,6 @@ const OnKayit = () => {
  dogum_tarihi: '',
  durum: 'Aranacak',
  });
- fetchKayitlar();
  } catch (err) {
  console.error('Ön kayıt oluşturulamadı:', err);
  showToast('Ön kayıt eklenirken bir hata oluştu.', 'error');

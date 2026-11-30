@@ -514,7 +514,7 @@ def get_ogrenci_siniflar(
     if not ogrenci:
         raise HTTPException(status_code=404, detail="Öğrenci bulunamadı.")
 
-    ogrenci_siniflar = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.ogrenci_id == ogrenci_id).all()
+    ogrenci_siniflar = db.query(models.OgrenciSinif).options(joinedload(models.OgrenciSinif.sinif)).filter(models.OgrenciSinif.ogrenci_id == ogrenci_id).all()
     
     res = []
     for item in ogrenci_siniflar:
@@ -790,18 +790,19 @@ def get_siniflar(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    query = db.query(models.Sinif)
+    query = db.query(models.Sinif).options(
+        joinedload(models.Sinif.derslik),
+        joinedload(models.Sinif.ogrenciler),
+        joinedload(models.Sinif.ders_programi).joinedload(models.DersProgrami.derslik)
+    )
     if current_user.akademi_adi:
         query = query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     siniflar = query.all()
     
-    if basic:
-        return siniflar
-        
     res = []
     for s in siniflar:
-        count = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == s.id).count()
-        program_items = db.query(models.DersProgrami).filter(models.DersProgrami.sinif_id == s.id).all()
+        count = len(s.ogrenciler or [])
+        program_items = getattr(s, "ders_programi", None) or []
         prog_list = []
         for p in program_items:
             p_derslik_adi = p.derslik.ad if p.derslik else None
@@ -841,7 +842,10 @@ def update_sinif(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    sinif_query = db.query(models.Sinif).filter(models.Sinif.id == sinif_id)
+    sinif_query = db.query(models.Sinif).options(
+        joinedload(models.Sinif.derslik),
+        joinedload(models.Sinif.ogrenciler)
+    ).filter(models.Sinif.id == sinif_id)
     if current_user.akademi_adi:
         sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     sinif = sinif_query.first()
@@ -860,17 +864,23 @@ def update_sinif(
     if "kapasite" in update_data and update_data["kapasite"]:
         sinif.kapasite = update_data["kapasite"]
 
-    db.commit()
-    db.refresh(sinif)
-    count = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == sinif.id).count()
+    count = len(sinif.ogrenciler or [])
     s_derslik_adi = sinif.derslik.ad if sinif.derslik else None
+    s_id = sinif.id
+    s_adi = sinif.sinif_adi
+    s_kat = sinif.kategori
+    s_kap = sinif.kapasite
+    s_ogr = sinif.ogretmen_adi
+    s_did = sinif.derslik_id
+
+    db.commit()
     return schemas.SinifResponse(
-        id=sinif.id,
-        sinif_adi=sinif.sinif_adi,
-        kategori=sinif.kategori,
-        kapasite=sinif.kapasite,
-        ogretmen_adi=sinif.ogretmen_adi,
-        derslik_id=sinif.derslik_id,
+        id=s_id,
+        sinif_adi=s_adi,
+        kategori=s_kat,
+        kapasite=s_kap,
+        ogretmen_adi=s_ogr,
+        derslik_id=s_did,
         derslik_adi=s_derslik_adi,
         ogrenci_sayisi=count,
         ders_programi=[]
@@ -887,7 +897,7 @@ def get_sinif_ogrencileri(
     if not sinif:
         raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
 
-    ogrenci_siniflar = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == sinif_id).all()
+    ogrenci_siniflar = db.query(models.OgrenciSinif).options(joinedload(models.OgrenciSinif.ogrenci)).filter(models.OgrenciSinif.sinif_id == sinif_id).all()
 
     ogrenciler = []
     for item in ogrenci_siniflar:
@@ -3055,10 +3065,14 @@ def sezon_sonu_devri(
         
     # 1. Mevcut verileri topla
     ogrenciler = db.query(models.Ogrenci).filter(models.Ogrenci.akademi_adi == akademi_adi).all()
-    siniflar = db.query(models.Sinif).filter(models.Sinif.akademi_adi == akademi_adi).all()
+    sinif_kategorileri = db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == akademi_adi).all()
+    siniflar = db.query(models.Sinif).options(joinedload(models.Sinif.derslik)).filter(models.Sinif.akademi_adi == akademi_adi).all()
     odemeler = db.query(models.Odeme).filter(models.Odeme.akademi_adi == akademi_adi).all()
     yoklamalar = db.query(models.Yoklama).filter(models.Yoklama.akademi_adi == akademi_adi).all()
-    ders_programlari = db.query(models.DersProgrami).join(models.Sinif).filter(models.Sinif.akademi_adi == akademi_adi).all()
+    ders_programlari = db.query(models.DersProgrami).options(
+        joinedload(models.DersProgrami.sinif),
+        joinedload(models.DersProgrami.derslik)
+    ).join(models.Sinif).filter(models.Sinif.akademi_adi == akademi_adi).all()
     ogrenci_siniflar = db.query(models.OgrenciSinif).join(models.Sinif).filter(models.Sinif.akademi_adi == akademi_adi).all()
     
     # Hepsini tek bir dict içine koyalım
@@ -3066,8 +3080,25 @@ def sezon_sonu_devri(
         "ogrenciler": [
             {
                 "id": o.id, "isim": o.isim, "soyisim": o.soyisim, "tc": o.tc,
-                "telefon": o.telefon, "bakiye": o.bakiye, "kayit_tarihi": str(o.kayit_tarihi)
+                "dogum_tarihi": getattr(o, "dogum_tarihi", None),
+                "meslek": getattr(o, "meslek", None),
+                "birincil_veli": getattr(o, "birincil_veli", "Kendisi"),
+                "telefon": o.telefon, "eposta": getattr(o, "eposta", None),
+                "durum": getattr(o, "durum", "Aktif"),
+                "bakiye": o.bakiye, "kayit_tarihi": str(o.kayit_tarihi),
+                "anne_isim": getattr(o, "anne_isim", None),
+                "anne_meslek": getattr(o, "anne_meslek", None),
+                "anne_telefon": getattr(o, "anne_telefon", None),
+                "baba_isim": getattr(o, "baba_isim", None),
+                "baba_meslek": getattr(o, "baba_meslek", None),
+                "baba_telefon": getattr(o, "baba_telefon", None),
             } for o in ogrenciler
+        ],
+        "sinif_kategorileri": [
+            {
+                "id": k.id,
+                "ad": k.ad
+            } for k in sinif_kategorileri
         ],
         "odemeler": [
             {
@@ -3085,6 +3116,7 @@ def sezon_sonu_devri(
             {
                 "id": s.id,
                 "sinif_adi": s.sinif_adi,
+                "kategori": getattr(s, "kategori", None),
                 "kapasite": getattr(s, "kapasite", 20),
                 "ogretmen_adi": getattr(s, "ogretmen_adi", None),
                 "derslik_id": getattr(s, "derslik_id", None),
@@ -3276,15 +3308,30 @@ def sezon_geri_al(
     derslik_map = {d.ad: d.id for d in mevcut_derslikler}
     derslik_ids_set = {d.id for d in mevcut_derslikler}
             
-    # 3. Sınıfları oluştur ve ID mapping yap
+    # 3. Dalları / Kategorileri ve Sınıfları oluştur ve ID mapping yap
+    mevcut_kats = {
+        (k.ad or "").strip().lower()
+        for k in db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == akademi_adi).all()
+    }
+    for k_data in dump_data.get("sinif_kategorileri", []):
+        k_ad = (k_data.get("ad") or "").strip()
+        if k_ad and k_ad.lower() not in mevcut_kats:
+            db.add(models.SinifKategori(ad=k_ad, akademi_adi=akademi_adi))
+            mevcut_kats.add(k_ad.lower())
+
     sinif_id_map = {} # old_id -> new_id
     for s_data in dump_data.get("siniflar", []):
         s_derslik_id = s_data.get("derslik_id")
         if s_derslik_id not in derslik_ids_set:
             s_derslik_id = derslik_map.get(s_data.get("derslik_adi")) if s_data.get("derslik_adi") else None
+        s_kat = s_data.get("kategori")
+        if s_kat and s_kat.strip() and s_kat.strip().lower() not in mevcut_kats:
+            db.add(models.SinifKategori(ad=s_kat.strip(), akademi_adi=akademi_adi))
+            mevcut_kats.add(s_kat.strip().lower())
         yeni_sinif = models.Sinif(
             akademi_adi=akademi_adi,
             sinif_adi=s_data["sinif_adi"],
+            kategori=s_kat.strip() if s_kat and s_kat.strip() else None,
             kapasite=s_data.get("kapasite", 20),
             ogretmen_adi=s_data.get("ogretmen_adi"),
             derslik_id=s_derslik_id

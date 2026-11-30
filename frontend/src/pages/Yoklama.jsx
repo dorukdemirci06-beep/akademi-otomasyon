@@ -391,9 +391,9 @@ const Yoklama = () => {
  }
  };
 
- const loadYoklamaGecmisi = async () => {
+ const loadYoklamaGecmisi = async (silent = false) => {
  try {
- setLoadingGecmis(true);
+ if (!silent && yoklamaGecmisi.length === 0) setLoadingGecmis(true);
  const res = await getYoklama(gecmisSinifFilter || null, null);
  setYoklamaGecmisi(res.data || []);
  } catch (err) {
@@ -472,31 +472,52 @@ const Yoklama = () => {
   derslik_id: newDersForm.derslik_id ? parseInt(newDersForm.derslik_id) : null
  };
 
+ const selectedSinifObj = siniflar.find(s => Number(s.id) === Number(payload.sinif_id));
+ const selectedDerslikObj = dersliklerList.find(d => Number(d.id) === Number(payload.derslik_id));
+ const targetEditId = editingDersId;
+
+ setNewDersForm({
+ sinif_id: '',
+ gun: 'Pazartesi',
+ baslangic_saati: '10:00',
+ ders_suresi: '60',
+ ders_adi: '',
+ ogretmen_adi: '',
+ derslik_id: '',
+ renk: 'amber'
+ });
+ setEditingDersId(null);
+ setIsEditScheduleMode(false);
+ setShowAddModal(false);
+
  try {
-  if (editingDersId) {
-    await updateDersProgrami(editingDersId, payload);
+  if (targetEditId) {
+    // 0ms Optimistic Update
+    setDersProgrami(prev => prev.map(dp => dp.id === targetEditId ? {
+      ...dp,
+      ...payload,
+      ders_adi: payload.ders_adi || (selectedSinifObj ? selectedSinifObj.sinif_adi : dp.ders_adi),
+      sinif_adi: selectedSinifObj ? selectedSinifObj.sinif_adi : dp.sinif_adi,
+      derslik_adi: selectedDerslikObj ? selectedDerslikObj.ad : null
+    } : dp));
     showToast('Ders programı başarıyla güncellendi!');
+    const res = await updateDersProgrami(targetEditId, payload);
+    if (res?.data) {
+      setDersProgrami(prev => prev.map(dp => dp.id === targetEditId ? res.data : dp));
+    }
   } else {
-    await createDersProgrami(payload);
+    const res = await createDersProgrami(payload);
+    if (res?.data) {
+      setDersProgrami(prev => [...prev, res.data]);
+    } else {
+      fetchInitialData();
+    }
     showToast('Haftalık ders programına yeni ders başarıyla eklendi!');
   }
-  setNewDersForm({
-  sinif_id: '',
-  gun: 'Pazartesi',
-  baslangic_saati: '10:00',
-  ders_suresi: '60',
-  ders_adi: '',
-  ogretmen_adi: '',
-  derslik_id: '',
-  renk: 'amber'
-  });
-  setEditingDersId(null);
-  setIsEditScheduleMode(false);
-  setShowAddModal(false);
-  fetchInitialData();
  } catch (err) {
   console.error('Ders kaydetme hatası:', err);
   showToast(err.response?.data?.detail || 'Ders programı kaydedilemedi.', 'error');
+  fetchInitialData();
  }
  };
 
@@ -508,10 +529,12 @@ const Yoklama = () => {
  type: 'danger',
  confirmText: 'Dersi Sil',
  onConfirm: async () => {
+ const prevProg = dersProgrami;
+ setDersProgrami(prev => prev.filter(d => d.id !== id));
  try {
  await deleteDersProgrami(id);
- fetchInitialData();
  } catch (err) {
+ setDersProgrami(prevProg);
  console.error('Ders silinemedi:', err);
  }
  }

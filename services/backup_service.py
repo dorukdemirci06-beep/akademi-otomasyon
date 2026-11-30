@@ -77,7 +77,7 @@ def create_database_dump(db: Session) -> str:
     
     all_data = {}
     model_classes = [
-        models.Akademi, models.Kullanici, models.Ogrenci, models.Sinif, models.OgrenciSinif,
+        models.Akademi, models.Kullanici, models.SinifKategori, models.Ogrenci, models.Sinif, models.OgrenciSinif,
         models.Odeme, models.Yoklama, models.DersProgrami, models.OnKayit, models.Derslik,
         models.Ogretmen, models.Personel, models.Degerlendirme, models.SezonArsivi
     ]
@@ -166,8 +166,14 @@ def backup_all_to_sheets(raise_on_error: bool = False):
 
             # Tüm verileri tek seferde çek (N+1 sorgularını önle)
             all_ogrenciler = db.query(models.Ogrenci).all()
+            all_sinif_kategorileri = db.query(models.SinifKategori).all()
             all_siniflar = db.query(models.Sinif).options(
-                joinedload(models.Sinif.derslik)
+                joinedload(models.Sinif.derslik),
+                joinedload(models.Sinif.ogrenciler)
+            ).all()
+            all_ogrenci_siniflar = db.query(models.OgrenciSinif).options(
+                joinedload(models.OgrenciSinif.ogrenci),
+                joinedload(models.OgrenciSinif.sinif)
             ).all()
             all_odemeler = db.query(models.Odeme).options(joinedload(models.Odeme.ogrenci)).all()
             all_yoklamalar = db.query(models.Yoklama).options(
@@ -204,9 +210,9 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                 ])
             update_ws("Öğrenciler", headers, data)
 
-            # 2. SINIFLAR
+            # 2. SINIFLAR & DALLAR
             data = []
-            headers = ["Akademi Adı", "Sınıf ID", "Sınıf Adı", "Öğretmen Adı", "Derslik Bilgisi"]
+            headers = ["Akademi Adı", "Sınıf ID", "Sınıf Adı", "Dal / Kategori", "Öğretmen Adı", "Derslik Bilgisi", "Kapasite", "Kayıtlı Öğrenci Sayısı"]
             
             def get_sinif_derslikler(s):
                 derslikler = []
@@ -229,13 +235,44 @@ def backup_all_to_sheets(raise_on_error: bool = False):
             for akademi in akademiler:
                 items = [s for s in all_siniflar if s.akademi_adi == akademi.name]
                 append_academy_data(data, akademi.name, headers, items, lambda s: [
-                    s.akademi_adi or "", str(s.id), s.sinif_adi or "", get_sinif_ogretmen(s), get_sinif_derslikler(s)
+                    s.akademi_adi or "", str(s.id), s.sinif_adi or "", getattr(s, "kategori", "") or "Kategorisiz",
+                    get_sinif_ogretmen(s), get_sinif_derslikler(s),
+                    str(getattr(s, "kapasite", 20) or 20), str(len(getattr(s, "ogrenciler", []) or []))
                 ])
             update_ws("Sınıflar", headers, data)
 
+            # 2A. DALLAR & KATEGORİLER
+            data = []
+            headers = ["Akademi Adı", "Kategori ID", "Dal / Kategori Adı"]
+            for akademi in akademiler:
+                items = [k for k in all_sinif_kategorileri if k.akademi_adi == akademi.name]
+                append_academy_data(data, akademi.name, headers, items, lambda k: [
+                    k.akademi_adi or "", str(k.id), k.ad or ""
+                ])
+            update_ws("Dallar ve Kategoriler", headers, data)
+
+            # 2B. ÖĞRENCİ DERS KAYITLARI (AKTİF KONTENJAN & DERS HAKLARI)
+            data = []
+            headers = ["Akademi Adı", "Kayıt ID", "Öğrenci ID", "Öğrenci Adı Soyadı", "Öğrenci Durumu", "Sınıf ID", "Sınıf Adı", "Dal / Kategori", "Kalan Ders Hakkı"]
+            for akademi in akademiler:
+                items = [
+                    os_rec for os_rec in all_ogrenci_siniflar
+                    if (os_rec.sinif and os_rec.sinif.akademi_adi == akademi.name) or (os_rec.ogrenci and os_rec.ogrenci.akademi_adi == akademi.name)
+                ]
+                append_academy_data(data, akademi.name, headers, items, lambda os_rec: [
+                    akademi.name or "", str(os_rec.id), str(os_rec.ogrenci_id or ""),
+                    f"{os_rec.ogrenci.isim} {os_rec.ogrenci.soyisim}" if os_rec.ogrenci else "Bilinmiyor",
+                    (os_rec.ogrenci.durum if os_rec.ogrenci else "") or "",
+                    str(os_rec.sinif_id or ""),
+                    os_rec.sinif.sinif_adi if os_rec.sinif else "Bilinmiyor",
+                    (getattr(os_rec.sinif, "kategori", "") if os_rec.sinif else "") or "Kategorisiz",
+                    str(os_rec.kalan_ders_hakki or 0)
+                ])
+            update_ws("Öğrenci Ders Kayıtları", headers, data)
+
             # 3. ÖDEMELER
             data = []
-            headers = ["Akademi Adı", "Ödeme ID", "Öğrenci ID", "Öğrenci Adı Soyadı", "Tutar", "Tarih", "Yöntem", "Durum", "Tür", "Açıklama"]
+            headers = ["Akademi Adı", "Ödeme ID", "Öğrenci ID", "Öğrenci Adı Soyadı", "Tutar", "Tarih", "Yöntem", "Durum", "Tür", "Periyot", "Taksit", "Sınıf / Branş", "Açıklama"]
             for akademi in akademiler:
                 items = [
                     o for o in all_odemeler
@@ -245,7 +282,10 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                     (o.ogrenci.akademi_adi if o.ogrenci else o.akademi_adi) or "", str(o.id), str(o.ogrenci_id or ""), 
                     f"{o.ogrenci.isim} {o.ogrenci.soyisim}" if o.ogrenci else "Bilinmiyor",
                     str(o.tutar or 0.0), 
-                    o.tarih.strftime("%Y-%m-%d %H:%M") if o.tarih else "", o.odeme_yontemi or "", o.durum or "", o.odeme_turu or "", o.aciklama or ""
+                    o.tarih.strftime("%Y-%m-%d %H:%M") if o.tarih else "", o.odeme_yontemi or "", o.durum or "",
+                    o.odeme_turu or "", getattr(o, "odeme_periyodu", "Aylık") or "Aylık",
+                    f"{getattr(o, 'taksit_no', 1) or 1}/{getattr(o, 'taksit_sayisi', 1) or 1}",
+                    getattr(o, "sinif_adi", "") or "", o.aciklama or ""
                 ])
             update_ws("Ödemeler", headers, data)
 

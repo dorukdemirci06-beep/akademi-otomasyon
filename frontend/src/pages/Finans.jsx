@@ -144,9 +144,9 @@ const Finans = () => {
  setTaksitTarihleri(dates);
  }, [odemeData.taksit_sayisi, odemeData.tarih]);
 
- const fetchOgrencilerVeOdemeler = async (autoOpenStudentId = null) => {
+ const fetchOgrencilerVeOdemeler = async (autoOpenStudentId = null, silent = false) => {
  try {
- setLoading(true);
+ if (!silent && ogrenciler.length === 0) setLoading(true);
  const [ogrenciRes, odemeRes] = await Promise.all([
  getOgrenciler(undefined, true),
  getOdemeler(true).catch(() => ({ data: [] }))
@@ -351,14 +351,17 @@ const Finans = () => {
  };
 
  const handleQuickOdendiIsaretle = async (odemeRecord) => {
+ const todayStr = getTodayString();
+ setOdemeler(prev => prev.map(p => p.id === odemeRecord.id ? { ...p, durum: 'Ödendi', tarih: todayStr, odeme_yontemi: odemeRecord.odeme_yontemi || 'Nakit' } : p));
+ showToast('✅ Ödeme "Ödendi" olarak işaretlendi ve bakiyeye aktarıldı!');
  try {
  await odemeTahsilEt(odemeRecord.id, {
  odeme_yontemi: odemeRecord.odeme_yontemi || 'Nakit',
- tarih: getTodayString()
+ tarih: todayStr
  });
- showToast('✅ Ödeme "Ödendi" olarak işaretlendi ve bakiyeye aktarıldı!');
- fetchOgrencilerVeOdemeler();
+ fetchOgrencilerVeOdemeler(null, true);
  } catch (err) {
+ fetchOgrencilerVeOdemeler(null, true);
  showToast('❌ Hata: ' + (err.response?.data?.detail || err.message));
  }
  };
@@ -372,16 +375,22 @@ const Finans = () => {
 
  const handleTahsilEtSubmit = async () => {
  if (!tahsilatModalOdeme) return;
- try {
- await odemeTahsilEt(tahsilatModalOdeme.id, {
- odeme_yontemi: tahsilatYontemi,
- tarih: tahsilatTarihi,
- aciklama: tahsilatAciklama
- });
- showToast('✅ Ödeme başarıyla tahsil edildi ve bakiyeye işlendi!');
+ const targetOdeme = tahsilatModalOdeme;
+ const yontem = tahsilatYontemi;
+ const tarih = tahsilatTarihi;
+ const aciklama = tahsilatAciklama;
+ setOdemeler(prev => prev.map(p => p.id === targetOdeme.id ? { ...p, durum: 'Ödendi', odeme_yontemi: yontem, tarih: tarih, aciklama: aciklama || p.aciklama } : p));
  setTahsilatModalOdeme(null);
- fetchOgrencilerVeOdemeler();
+ showToast('✅ Ödeme başarıyla tahsil edildi ve bakiyeye işlendi!');
+ try {
+ await odemeTahsilEt(targetOdeme.id, {
+ odeme_yontemi: yontem,
+ tarih: tarih,
+ aciklama: aciklama
+ });
+ fetchOgrencilerVeOdemeler(null, true);
  } catch (err) {
+ fetchOgrencilerVeOdemeler(null, true);
  showToast('❌ Tahsilat hatası: ' + (err.response?.data?.detail || err.message));
  }
  };
@@ -407,17 +416,20 @@ const Finans = () => {
  const handleEditOdemeSubmit = async (e) => {
  e.preventDefault();
  if (!editingOdeme) return;
- try {
- await updateOdeme(editingOdeme.id, {
- tutar: Number(editingOdeme.tutar),
- tarih: editingOdeme.tarih,
- odeme_yontemi: editingOdeme.odeme_yontemi,
- aciklama: editingOdeme.aciklama
- });
- showToast('✅ Ödeme kaydı başarıyla güncellendi!');
+ const targetEdit = { ...editingOdeme, tutar: Number(editingOdeme.tutar) };
+ setOdemeler(prev => prev.map(p => p.id === targetEdit.id ? { ...p, tutar: targetEdit.tutar, tarih: targetEdit.tarih, odeme_yontemi: targetEdit.odeme_yontemi, aciklama: targetEdit.aciklama } : p));
  setEditingOdeme(null);
- fetchOgrencilerVeOdemeler();
+ showToast('✅ Ödeme kaydı başarıyla güncellendi!');
+ try {
+ await updateOdeme(targetEdit.id, {
+ tutar: targetEdit.tutar,
+ tarih: targetEdit.tarih,
+ odeme_yontemi: targetEdit.odeme_yontemi,
+ aciklama: targetEdit.aciklama
+ });
+ fetchOgrencilerVeOdemeler(null, true);
  } catch (err) {
+ fetchOgrencilerVeOdemeler(null, true);
  showToast('❌ Güncelleme hatası: ' + (err.response?.data?.detail || err.message));
  }
  };
@@ -429,11 +441,13 @@ const Finans = () => {
  type: 'danger',
  confirmText: 'Ödeme Kaydını Sil',
  onConfirm: async () => {
+ setOdemeler(prev => prev.filter(p => p.id !== odemeId));
+ showToast('✅ Ödeme kaydı silindi.');
  try {
  await deleteOdeme(odemeId);
- showToast('✅ Ödeme kaydı silindi.');
- fetchOgrencilerVeOdemeler();
+ fetchOgrencilerVeOdemeler(null, true);
  } catch (err) {
+ fetchOgrencilerVeOdemeler(null, true);
  showToast('❌ Silme hatası: ' + (err.response?.data?.detail || err.message));
  }
  }
@@ -448,11 +462,13 @@ const Finans = () => {
  type: 'warning',
  confirmText: 'Geri Al ve Alacaklara Taşı',
  onConfirm: async () => {
+ setOdemeler(prev => prev.map(item => item.id === p.id ? { ...item, durum: 'Bekliyor' } : item));
+ showToast('↩️ Ödeme tekrar Alınacaklar listesine taşındı ve bakiye güncellendi.');
  try {
  await odemeGeriAl(p.id);
- showToast('↩️ Ödeme tekrar Alınacaklar listesine taşındı ve bakiye güncellendi.');
- fetchOgrencilerVeOdemeler();
+ fetchOgrencilerVeOdemeler(null, true);
  } catch (err) {
+ fetchOgrencilerVeOdemeler(null, true);
  console.error('Ödeme geri alma hatası:', err);
  showToast('❌ İşlem gerçekleştirilemedi: ' + (err.response?.data?.detail || err.message));
  }

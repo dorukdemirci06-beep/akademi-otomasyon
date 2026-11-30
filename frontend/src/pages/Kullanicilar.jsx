@@ -244,9 +244,9 @@ const Kullanicilar = () => {
  }
  };
 
- const fetchKullanicilar = async () => {
+ const fetchKullanicilar = async (silent = false) => {
  try {
- setLoading(true);
+ if (!silent && kullanicilar.length === 0) setLoading(true);
  const res = await getKullanicilar();
  setKullanicilar(res.data || []);
  } catch (err) {
@@ -303,7 +303,7 @@ const Kullanicilar = () => {
 
  try {
  setSubmitting(true);
- await createKullanici({
+ const res = await createKullanici({
  ad_soyad: formData.ad_soyad.trim(),
  kullanici_adi: formData.kullanici_adi.trim(),
  sifre: formData.sifre.trim(),
@@ -312,7 +312,11 @@ const Kullanicilar = () => {
 
  showToast(`"${formData.kullanici_adi}" adlı yeni ${formData.rol} hesabı başarıyla eklendi!`);
  setFormData({ ad_soyad: '', kullanici_adi: '', sifre: '', rol: 'Personel' });
- fetchKullanicilar();
+ if (res?.data) {
+ setKullanicilar(prev => [...prev, res.data]);
+ } else {
+ fetchKullanicilar(true);
+ }
  } catch (err) {
  console.error('Kullanıcı oluşturulamadı:', err);
  const detail = err.response?.data?.detail || 'Kullanıcı oluşturulamadı.';
@@ -334,11 +338,13 @@ const Kullanicilar = () => {
  type: 'danger',
  confirmText: 'Hesabı Sil',
  onConfirm: async () => {
+ const prevList = kullanicilar;
+ setKullanicilar(prev => prev.filter(u => u.id !== id));
+ showToast('Kullanıcı başarıyla silindi.');
  try {
  await deleteKullanici(id);
- showToast('Kullanıcı başarıyla silindi.');
- fetchKullanicilar();
  } catch (err) {
+ setKullanicilar(prevList);
  console.error('Kullanıcı silinemedi:', err);
  const detail = err.response?.data?.detail || 'Silme işlemi sırasında hata oluştu.';
  showToast(detail, 'error');
@@ -383,21 +389,27 @@ const Kullanicilar = () => {
  return;
  }
 
- setSubmitting(true);
- try {
- if (editingTeacher) {
- await updateOgretmen(editingTeacher.id, teacherForm);
- showToast(`"${teacherForm.isim}" öğretmen bilgileri güncellendi.`);
- } else {
- await createOgretmen(teacherForm);
- showToast(`Yeni öğretmen "${teacherForm.isim}" kadroya başarıyla eklendi!`);
- }
- fetchOgretmenler();
+ const targetEdit = editingTeacher;
+ const formCopy = { ...teacherForm };
  setShowTeacherModal(false);
+ try {
+ if (targetEdit) {
+ setTeachers(prev => prev.map(t => t.id === targetEdit.id ? { ...t, ...formCopy } : t));
+ showToast(`"${formCopy.isim}" öğretmen bilgileri güncellendi.`);
+ const res = await updateOgretmen(targetEdit.id, formCopy);
+ if (res?.data) setTeachers(prev => prev.map(t => t.id === targetEdit.id ? res.data : t));
+ } else {
+ const res = await createOgretmen(formCopy);
+ if (res?.data) {
+ setTeachers(prev => [...prev, res.data]);
+ } else {
+ fetchOgretmenler();
+ }
+ showToast(`Yeni öğretmen "${formCopy.isim}" kadroya başarıyla eklendi!`);
+ }
  } catch (err) {
+ fetchOgretmenler();
  showToast('Öğretmen kaydedilirken hata oluştu.', 'error');
- } finally {
- setSubmitting(false);
  }
  };
 
@@ -408,11 +420,13 @@ const Kullanicilar = () => {
  type: 'danger',
  confirmText: 'Öğretmeni Sil',
  onConfirm: async () => {
+ const prevList = teachers;
+ setTeachers(prev => prev.filter(t => t.id !== id));
+ showToast('Öğretmen kaydı başarıyla silindi.');
  try {
  await deleteOgretmen(id);
- fetchOgretmenler();
- showToast('Öğretmen kaydı başarıyla silindi.');
  } catch (err) {
+ setTeachers(prevList);
  showToast('Öğretmen silinirken hata oluştu.', 'error');
  }
  }
@@ -455,21 +469,27 @@ const Kullanicilar = () => {
  return;
  }
 
- setSubmitting(true);
- try {
- if (editingStaff) {
- await updatePersonel(editingStaff.id, staffForm);
- showToast(`"${staffForm.isim}" personel bilgileri güncellendi.`);
- } else {
- await createPersonel(staffForm);
- showToast(`Yeni personel "${staffForm.isim}" kadroya başarıyla eklendi!`);
- }
- fetchPersoneller();
+ const targetEdit = editingStaff;
+ const formCopy = { ...staffForm };
  setShowStaffModal(false);
+ try {
+ if (targetEdit) {
+ setStaff(prev => prev.map(s => s.id === targetEdit.id ? { ...s, ...formCopy } : s));
+ showToast(`"${formCopy.isim}" personel bilgileri güncellendi.`);
+ const res = await updatePersonel(targetEdit.id, formCopy);
+ if (res?.data) setStaff(prev => prev.map(s => s.id === targetEdit.id ? res.data : s));
+ } else {
+ const res = await createPersonel(formCopy);
+ if (res?.data) {
+ setStaff(prev => [...prev, res.data]);
+ } else {
+ fetchPersoneller();
+ }
+ showToast(`Yeni personel "${formCopy.isim}" kadroya başarıyla eklendi!`);
+ }
  } catch (err) {
+ fetchPersoneller();
  showToast('Personel kaydedilirken hata oluştu.', 'error');
- } finally {
- setSubmitting(false);
  }
  };
 
@@ -480,11 +500,13 @@ const Kullanicilar = () => {
  type: 'danger',
  confirmText: 'Personeli Sil',
  onConfirm: async () => {
+ const prevList = staff;
+ setStaff(prev => prev.filter(s => s.id !== id));
+ showToast('Personel kaydı başarıyla silindi.');
  try {
  await deletePersonel(id);
- fetchPersoneller();
- showToast('Personel kaydı başarıyla silindi.');
  } catch (err) {
+ setStaff(prevList);
  showToast('Personel silinirken hata oluştu.', 'error');
  }
  }

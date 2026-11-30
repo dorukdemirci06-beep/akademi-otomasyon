@@ -164,13 +164,19 @@ const Siniflar = () => {
 
  const handleCreateKategori = async (e) => {
    e.preventDefault();
-   if (!yeniKategoriAdi.trim()) return;
+   const cleanAd = yeniKategoriAdi.trim();
+   if (!cleanAd) return;
+   setYeniKategoriAdi('');
+   const tempId = Date.now();
+   setKategorilerList(prev => [...prev, { id: tempId, ad: cleanAd }]);
    try {
-     await createSinifKategori({ ad: yeniKategoriAdi.trim() });
-     showToast(`"${yeniKategoriAdi.trim()}" dalı / kategorisi oluşturuldu.`);
-     setYeniKategoriAdi('');
-     fetchKategoriler();
+     const res = await createSinifKategori({ ad: cleanAd });
+     if (res?.data) {
+       setKategorilerList(prev => prev.map(k => k.id === tempId ? res.data : k));
+     }
+     showToast(`"${cleanAd}" dalı / kategorisi oluşturuldu.`);
    } catch (err) {
+     fetchKategoriler();
      showToast(err.response?.data?.detail || 'Kategori oluşturulamadı.', 'error');
    }
  };
@@ -182,13 +188,15 @@ const Siniflar = () => {
      type: 'danger',
      confirmText: 'Kategoriyi Sil',
      onConfirm: async () => {
+       setKategorilerList(prev => prev.filter(k => k.id !== id));
+       setSiniflarList(prev => prev.map(s => s.kategori === ad ? { ...s, kategori: null } : s));
+       if (selectedKategori === ad) setSelectedKategori(null);
        try {
          await deleteSinifKategori(id);
          showToast(`"${ad}" kategorisi silindi.`);
-         if (selectedKategori === ad) setSelectedKategori(null);
-         fetchKategoriler();
-         fetchSiniflarModal();
        } catch (err) {
+         fetchKategoriler();
+         fetchSiniflarModal(true);
          showToast('Kategori silinemedi.', 'error');
        }
      }
@@ -198,15 +206,19 @@ const Siniflar = () => {
  const handleUpdateSinifKategoriSubmit = async (e) => {
    e.preventDefault();
    if (!editingSinifKategori) return;
+   const targetId = editingSinifKategori.id;
+   const targetName = editingSinifKategori.sinif_adi;
+   const newKat = editingSinifKategori.kategori || null;
+
+   // Optimistic anında güncelleme (bekleme ve tablo yenileme olmadan)
+   setSiniflarList(prev => prev.map(s => s.id === targetId ? { ...s, kategori: newKat } : s));
+   setEditingSinifKategori(null);
+   showToast(`"${targetName}" sınıfının kategorisi güncellendi.`);
+
    try {
-     await updateSinif(editingSinifKategori.id, {
-       kategori: editingSinifKategori.kategori || null
-     });
-     showToast(`"${editingSinifKategori.sinif_adi}" sınıfının kategorisi güncellendi.`);
-     setEditingSinifKategori(null);
-     fetchKategoriler();
-     fetchSiniflarModal();
+     await updateSinif(targetId, { kategori: newKat });
    } catch (err) {
+     fetchSiniflarModal(true);
      showToast('Sınıf kategorisi güncellenemedi.', 'error');
    }
  };
@@ -237,23 +249,18 @@ const Siniflar = () => {
  }
  };
 
- const fetchSiniflarModal = async () => {
+ const fetchSiniflarModal = async (silent = false) => {
  try {
- setSiniflarLoading(true);
- 
- // 1. Temel bilgileri anında yükle
- const basicRes = await getSiniflarBasic();
- setSiniflarList(basicRes.data || []);
- setSinifCount((basicRes.data || []).length);
- setSiniflarLoading(false);
-
- // 2. Arka planda genişletilmiş verileri yükle
- getSiniflar().then(fullRes => {
- setSiniflarList(fullRes.data || []);
- }).catch(err => console.error("Genişletilmiş sınıflar yüklenemedi", err));
- 
+ if (!silent && siniflarList.length === 0) {
+   setSiniflarLoading(true);
+ }
+ const fullRes = await getSiniflar(true);
+ const data = fullRes.data || [];
+ setSiniflarList(data);
+ setSinifCount(data.length);
  } catch (err) {
  console.error('Sınıflar yüklenemedi:', err);
+ } finally {
  setSiniflarLoading(false);
  }
  };
@@ -288,13 +295,19 @@ const Siniflar = () => {
 
  const handleCreateDerslik = async (e) => {
    e.preventDefault();
-   if(!yeniDerslik.ad.trim()) return;
+   const cleanAd = yeniDerslik.ad.trim();
+   if(!cleanAd) return;
+   setYeniDerslik({ ad: '' });
+   const tempId = Date.now();
+   setDersliklerList(prev => [...prev, { id: tempId, ad: cleanAd }]);
    try {
-     await createDerslik({ ad: yeniDerslik.ad });
+     const res = await createDerslik({ ad: cleanAd });
+     if (res?.data) {
+       setDersliklerList(prev => prev.map(d => d.id === tempId ? res.data : d));
+     }
      showToast('Derslik başarıyla oluşturuldu.');
-     setYeniDerslik({ ad: '' });
-     fetchDerslikler();
    } catch(err) {
+     fetchDerslikler();
      showToast('Derslik oluşturulurken hata!', 'error');
    }
  };
@@ -306,11 +319,12 @@ const Siniflar = () => {
      type: 'danger',
      confirmText: 'Sil',
      onConfirm: async () => {
+       setDersliklerList(prev => prev.filter(d => d.id !== id));
        try {
          await deleteDerslik(id);
          showToast('Derslik silindi.');
-         fetchDerslikler();
        } catch(err) {
+         fetchDerslikler();
          showToast('Derslik silinemedi.', 'error');
        }
      }
@@ -341,11 +355,14 @@ const Siniflar = () => {
  if (katVal && !kategorilerList.some(k => k.ad.toLowerCase() === katVal.toLowerCase())) {
    try { await createSinifKategori({ ad: katVal }); } catch (_) {}
  }
- await createSinif(payload);
+ const createdRes = await createSinif(payload);
+ if (createdRes?.data) {
+   setSiniflarList(prev => [...prev, createdRes.data]);
+   setSinifCount(prev => prev + 1);
+ }
  setYeniSinifAdi('');
  setYeniSinifKategori('');
  setAddSchedule(false);
- fetchKategoriler();
  setScheduleData({
  gun: 'Pazartesi',
  baslangic_saati: '10:00',
@@ -355,8 +372,9 @@ const Siniflar = () => {
  renk: 'indigo'
  });
  setShowEkleModal(false);
- await fetchSiniflarModal();
  showToast(`"${yeniSinifAdi.trim()}" sınıfı ${teacherName ? `(${teacherName} öğretmen ataması ile) ` : ''}başarıyla oluşturuldu!`);
+ fetchKategoriler();
+ fetchSiniflarModal(true);
  } catch (err) {
  showToast(err.response?.data?.detail || 'Hata: Sınıf oluşturulamadı.', 'error');
  }
@@ -369,12 +387,14 @@ const Siniflar = () => {
  type: 'danger',
  confirmText: 'Sınıfı Sil',
  onConfirm: async () => {
+ setSiniflarList(prev => prev.filter(s => s.id !== id));
+ setSinifCount(prev => Math.max(0, prev - 1));
  try {
  await deleteSinif(id);
  showToast(`"${name}" sınıfı başarıyla silindi.`);
- await fetchSiniflarModal();
  } catch (err) {
  console.error('Sınıf silinemedi:', err);
+ fetchSiniflarModal(true);
  showToast('Sınıf silinirken bir hata oluştu.', 'error');
  }
  }
@@ -385,7 +405,7 @@ const Siniflar = () => {
  e.preventDefault();
  if (!selectedSinifSchedule) return;
  try {
- await createDersProgrami({
+ const dpRes = await createDersProgrami({
  sinif_id: selectedSinifSchedule.id,
  gun: newScheduleForm.gun,
  baslangic_saati: newScheduleForm.baslangic_saati,
@@ -395,19 +415,31 @@ const Siniflar = () => {
  renk: newScheduleForm.renk,
  derslik_id: newScheduleForm.derslik_id ? parseInt(newScheduleForm.derslik_id) : null
  });
- await fetchSiniflarModal();
- const updatedRes = await getSiniflar();
- const match = (updatedRes.data || []).find(s => s.id === selectedSinifSchedule.id);
- if (match) setSelectedSinifSchedule(match);
- setNewScheduleForm({
+ const createdSlot = dpRes.data;
+ if (createdSlot) {
+   setSelectedSinifSchedule(prev => prev ? {
+     ...prev,
+     ogretmen_adi: prev.ogretmen_adi || createdSlot.ogretmen_adi,
+     derslik_id: prev.derslik_id || createdSlot.derslik_id,
+     ders_programi: [...(prev.ders_programi || []), createdSlot]
+   } : prev);
+   setSiniflarList(prev => prev.map(s => s.id === selectedSinifSchedule.id ? {
+     ...s,
+     ogretmen_adi: s.ogretmen_adi || createdSlot.ogretmen_adi,
+     derslik_id: s.derslik_id || createdSlot.derslik_id,
+     derslik_adi: s.derslik_adi || createdSlot.derslik_adi,
+     ders_programi: [...(s.ders_programi || []), createdSlot]
+   } : s));
+ }
+ setNewScheduleForm(prev => ({
  gun: 'Pazartesi',
  baslangic_saati: '10:00',
  ders_suresi: '60',
  ders_adi: '',
- ogretmen_adi: match?.ogretmen_adi || newScheduleForm.ogretmen_adi || '',
+ ogretmen_adi: prev.ogretmen_adi || '',
  renk: 'indigo',
- derslik_id: match?.derslik_id || newScheduleForm.derslik_id || ''
- });
+ derslik_id: prev.derslik_id || ''
+ }));
  showToast('Ders saati başarıyla eklendi.', 'success');
  } catch (err) {
  if (err.response?.status === 400) {
@@ -426,14 +458,20 @@ const Siniflar = () => {
  type: 'danger',
  confirmText: 'Ders Saatini Sil',
  onConfirm: async () => {
+ setSelectedSinifSchedule(prev => prev ? {
+   ...prev,
+   ders_programi: (prev.ders_programi || []).filter(dp => dp.id !== slotId)
+ } : prev);
+ setSiniflarList(prev => prev.map(s => s.id === selectedSinifSchedule?.id ? {
+   ...s,
+   ders_programi: (s.ders_programi || []).filter(dp => dp.id !== slotId)
+ } : s));
  try {
  await deleteDersProgrami(slotId);
- await fetchSiniflarModal();
- const updatedRes = await getSiniflar();
- const match = (updatedRes.data || []).find(s => s.id === selectedSinifSchedule.id);
- if (match) setSelectedSinifSchedule(match);
+ showToast('Ders saati silindi.');
  } catch (err) {
  console.error('Ders saati silinemedi:', err);
+ fetchSiniflarModal(true);
  }
  }
  });
