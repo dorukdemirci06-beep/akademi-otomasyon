@@ -55,6 +55,7 @@ const Dashboard = () => {
 
  const [ogrenciCount, setOgrenciCount] = useState(0);
  const [aktifOgrenciCount, setAktifOgrenciCount] = useState(0);
+ const [aktifKontenjanCount, setAktifKontenjanCount] = useState(0);
  const [pasifOgrenciCount, setPasifOgrenciCount] = useState(0);
  const [sinifCount, setSinifCount] = useState(0);
  const [onKayitCount, setOnKayitCount] = useState(0);
@@ -136,8 +137,14 @@ const Dashboard = () => {
  const onKayitlar = onKayitRes.data || [];
  const dersler = dersRes.data || [];
 
+ const aktifList = ogrenciler.filter(o => (o.durum || 'Aktif') !== 'Pasif');
+ const kontenjanToplam = aktifList.reduce((acc, o) => {
+   const bransSayisi = Array.isArray(o.sinif_isimleri) ? o.sinif_isimleri.length : (Array.isArray(o.siniflar) ? o.siniflar.length : 0);
+   return acc + Math.max(1, bransSayisi);
+ }, 0);
  setOgrenciCount(ogrenciler.length);
- setAktifOgrenciCount(ogrenciler.filter(o => (o.durum || 'Aktif') !== 'Pasif').length);
+ setAktifOgrenciCount(aktifList.length);
+ setAktifKontenjanCount(kontenjanToplam);
  setPasifOgrenciCount(ogrenciler.filter(o => o.durum === 'Pasif').length);
  setSinifCount(siniflar.length);
  setOnKayitCount(onKayitlar.length);
@@ -319,9 +326,9 @@ const Dashboard = () => {
  </div>
 
  {/* KPI Stats Cards */}
- <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
  
- {/* Total Ogrenci Card */}
+ {/* Aktif Ogrenci Card */}
  <Link 
  to="/kayit" 
  className="neo-card p-6 rounded-full hover:-[#2eb82e] hover:scale-[1.01] transition block group"
@@ -338,6 +345,27 @@ const Dashboard = () => {
  <div className="mt-4 flex items-center text-xs text-[#2eb82e] font-semibold gap-1">
  <TrendingUp className="w-4 h-4 shrink-0" />
  <span>Kayıtlı Öğrenci Listesi →</span>
+ </div>
+ </Link>
+
+ {/* Aktif Kontenjan Card */}
+ <Link 
+ to="/kayit" 
+ className="neo-card p-6 rounded-full hover:scale-[1.01] transition block group"
+ title="Öğrencilerin aldığı toplam aktif ders/branş kontenjanı"
+ >
+ <div className="flex justify-between items-center">
+ <div>
+ <p className="text-xs font-bold text-slate-500 dark:text-slate-400 tracking-wider group-hover:text-indigo-500 transition">AKTİF KONTENJAN</p>
+ <h3 className="text-3xl font-extrabold text-slate-800 dark:text-slate-100 mt-2">{loading ? '...' : aktifKontenjanCount}</h3>
+ </div>
+ <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 bg-indigo-600 hover:bg-indigo-700 transition-colors text-white border-transparent shadow-sm">
+ <Users className="w-6 h-6" />
+ </div>
+ </div>
+ <div className="mt-4 flex items-center text-xs text-indigo-500 font-semibold gap-1">
+ <TrendingUp className="w-4 h-4 shrink-0" />
+ <span>Toplam Branş Katılımı →</span>
  </div>
  </Link>
 

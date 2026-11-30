@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@variant dark (&:where(.dark, .dark *));
+@variant dark (.dark &);
 
 @theme {
   --color-primary: #2eb82e;
@@ -202,4 +202,22 @@ tr:hover td {
 }
 .animate-slide-down-fade {
   animation: slideDownFade 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+
+/* Cross-Browser Frosted Glass Dropdown Popup (macOS 10.13 Safari/Chrome + Modern Browsers) */
+.glass-dropdown {
+  background-color: rgba(236, 241, 248, 0.94) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.75) !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+}
+
+.dark .glass-dropdown, [data-theme="dark"] .glass-dropdown {
+  background-color: rgba(28, 32, 40, 0.95) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65), 0 4px 12px rgba(0, 0, 0, 0.4) !important;
 }

@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ClipboardCheck, CheckCircle2, XCircle, AlertCircle, Users, BookOpen, 
  Calendar, Clock, Plus, Trash2, Save, FileText, X, Sparkles, User,
- History, ChevronDown, ChevronUp, Filter, RefreshCw, CalendarPlus, Maximize2, Minimize2, MessageCircle, Check, AlertTriangle } from 'lucide-react';
+ History, ChevronDown, ChevronUp, Filter, RefreshCw, CalendarPlus, Maximize2, Minimize2, MessageCircle, Check, AlertTriangle, Edit } from 'lucide-react';
 import { 
  getSiniflar, getSiniflarBasic, getSinifOgrencileri, getDersProgrami, 
- createDersProgrami, deleteDersProgrami, getYoklama, saveYoklamaToplu,
+ createDersProgrami, updateDersProgrami, deleteDersProgrami, getYoklama, saveYoklamaToplu,
  deleteYoklamaOturum, getDerslikler, getOgretmenler
 } from '../services/api';
 import CustomDatePicker from '../components/CustomDatePicker';
@@ -90,8 +90,10 @@ const Yoklama = () => {
  const [expandAll, setExpandAll] = useState(false);
  const historySectionRef = useRef(null);
 
- // Ders ekleme modalı state
+ // Ders ekleme / düzenleme modalı state
  const [showAddModal, setShowAddModal] = useState(false);
+ const [isEditScheduleMode, setIsEditScheduleMode] = useState(false);
+ const [editingDersId, setEditingDersId] = useState(null);
  const [newDersForm, setNewDersForm] = useState({
  sinif_id: '',
  gun: 'Pazartesi',
@@ -102,6 +104,35 @@ const Yoklama = () => {
  derslik_id: '',
  renk: 'amber'
  });
+
+ const calculateDurationMinutes = (startTime, endTime) => {
+   if (!startTime || !endTime) return '60';
+   try {
+     const [sh, sm] = startTime.substring(0, 5).split(':').map(Number);
+     const [eh, em] = endTime.substring(0, 5).split(':').map(Number);
+     const diff = (eh * 60 + em) - (sh * 60 + sm);
+     const validDurations = [30, 40, 45, 50, 60, 90, 120];
+     if (validDurations.includes(diff)) return String(diff);
+     return diff > 0 ? String(diff) : '60';
+   } catch {
+     return '60';
+   }
+ };
+
+ const handleOpenEditDersModal = (ders) => {
+   setEditingDersId(ders.id);
+   setNewDersForm({
+     sinif_id: ders.sinif_id || '',
+     gun: ders.gun || 'Pazartesi',
+     baslangic_saati: (ders.baslangic_saati || '10:00').substring(0, 5),
+     ders_suresi: calculateDurationMinutes(ders.baslangic_saati, ders.bitis_saati),
+     ders_adi: ders.ders_adi || '',
+     ogretmen_adi: ders.ogretmen_adi || '',
+     derslik_id: ders.derslik_id || '',
+     renk: ders.renk || 'amber'
+   });
+   setShowAddModal(true);
+ };
 
  const calculateEndTime = (startTime, durationMinutes) => {
     if (!startTime) return '00:00';
@@ -434,14 +465,21 @@ const Yoklama = () => {
  return;
  }
 
- try {
-  await createDersProgrami({
+ const payload = {
   ...newDersForm,
   bitis_saati: calculateEndTime(newDersForm.baslangic_saati, newDersForm.ders_suresi),
   sinif_id: parseInt(newDersForm.sinif_id),
   derslik_id: newDersForm.derslik_id ? parseInt(newDersForm.derslik_id) : null
-  });
-  showToast('Haftalık ders programına yeni ders başarıyla eklendi!');
+ };
+
+ try {
+  if (editingDersId) {
+    await updateDersProgrami(editingDersId, payload);
+    showToast('Ders programı başarıyla güncellendi!');
+  } else {
+    await createDersProgrami(payload);
+    showToast('Haftalık ders programına yeni ders başarıyla eklendi!');
+  }
   setNewDersForm({
   sinif_id: '',
   gun: 'Pazartesi',
@@ -452,11 +490,13 @@ const Yoklama = () => {
   derslik_id: '',
   renk: 'amber'
   });
- setShowAddModal(false);
- fetchInitialData();
+  setEditingDersId(null);
+  setIsEditScheduleMode(false);
+  setShowAddModal(false);
+  fetchInitialData();
  } catch (err) {
- console.error('Ders ekleme hatası:', err);
- showToast('Ders programı kaydedilemedi.', 'error');
+  console.error('Ders kaydetme hatası:', err);
+  showToast(err.response?.data?.detail || 'Ders programı kaydedilemedi.', 'error');
  }
  };
 
@@ -594,13 +634,42 @@ const Yoklama = () => {
  </p>
  </div>
 
+ <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
  <button
- onClick={() => setShowAddModal(true)}
+ type="button"
+ onClick={() => {
+   setEditingDersId(null);
+   setNewDersForm({
+     sinif_id: '',
+     gun: 'Pazartesi',
+     baslangic_saati: '10:00',
+     ders_suresi: '60',
+     ders_adi: '',
+     ogretmen_adi: '',
+     derslik_id: '',
+     renk: 'amber'
+   });
+   setShowAddModal(true);
+ }}
  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#2eb82e] to-[#0284c7] hover:from-emerald-600 hover:to-sky-600 text-white font-bold text-sm rounded-full -emerald-950/20 transition transform hover:-translate-y-0.5 cursor-pointer w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" />
  <span>Programa Ders Ekle</span>
  </button>
+ <button
+ type="button"
+ onClick={() => setIsEditScheduleMode(prev => !prev)}
+ className={`flex items-center justify-center gap-2 px-5 py-2.5 font-bold text-sm rounded-full transition transform hover:-translate-y-0.5 cursor-pointer w-full sm:w-auto ${
+   isEditScheduleMode
+     ? 'bg-[#2eb82e] text-white ring-2 ring-[#2eb82e]/50 shadow-lg shadow-[#2eb82e]/25'
+     : 'neo-button text-slate-700 dark:text-slate-200 hover:text-[#2eb82e]'
+ }`}
+ title="Programdaki mevcut dersleri seçerek düzenle"
+ >
+ <Edit className="w-4 h-4" />
+ <span>{isEditScheduleMode ? 'Düzenlemeyi Bitir' : 'Düzenle'}</span>
+ </button>
+ </div>
  </div>
 
  
@@ -612,6 +681,8 @@ const Yoklama = () => {
  setSelectedSinifId={setSelectedSinifId}
  handleDeleteDers={handleDeleteDers}
  onTelafiClick={handleTelafiClick}
+ isEditMode={isEditScheduleMode}
+ onEditDers={handleOpenEditDersModal}
  />
  
  {/* YOKLAMA ALMA ALANI */}
@@ -1130,10 +1201,10 @@ const Yoklama = () => {
  <div className="flex justify-between items-center border-b pb-3">
  <h3 className="text-base font-bold flex items-center gap-2">
  <Calendar className="w-5 h-5 text-indigo-500" />
- <span>Haftalık Ders Programı Ekle</span>
+ <span>{editingDersId ? 'Ders Programını Düzenle' : 'Haftalık Ders Programı Ekle'}</span>
  </h3>
  <button
- onClick={() => setShowAddModal(false)}
+ onClick={() => { setShowAddModal(false); setEditingDersId(null); }}
  className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-full transition cursor-pointer"
  >
  <X className="w-5 h-5" />
@@ -1247,7 +1318,7 @@ const Yoklama = () => {
  <div className="flex justify-end gap-3 pt-3 border-t">
  <button
  type="button"
- onClick={() => setShowAddModal(false)}
+ onClick={() => { setShowAddModal(false); setEditingDersId(null); }}
  className="px-4 py-2 hover: dark:hover: text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition cursor-pointer"
  >
  İptal
@@ -1256,7 +1327,7 @@ const Yoklama = () => {
  type="submit"
  className="px-5 py-2 bg-[#0284c7] hover:bg-[#026aa3] transition-colors hover:bg-[#0369a1] text-white text-xs font-bold rounded-full cursor-pointer neo-button"
  >
- Dersi Kaydet
+ {editingDersId ? 'Değişiklikleri Kaydet' : 'Dersi Kaydet'}
  </button>
  </div>
  </form>

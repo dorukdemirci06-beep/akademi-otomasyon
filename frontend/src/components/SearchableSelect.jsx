@@ -162,7 +162,7 @@ const SearchableSelect = ({
 
       {isOpen && createPortal(
         <div 
-          className="absolute z-[99999] searchable-select-popup bg-white/40 dark:bg-black/20 backdrop-blur-md border border-slate-200/50 dark:border-white/10 shadow-xl rounded-2xl max-h-56 overflow-y-auto p-1.5 space-y-0.5 animate-in fade-in duration-150 custom-scrollbar"
+          className="absolute z-[99999] searchable-select-popup glass-dropdown rounded-2xl max-h-56 overflow-y-auto p-1.5 space-y-0.5 animate-in fade-in duration-150 custom-scrollbar"
           style={{
             top: `${dropdownPosition.top}px`,
             left: `${dropdownPosition.left}px`,

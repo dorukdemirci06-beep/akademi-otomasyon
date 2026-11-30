@@ -248,7 +248,11 @@ export const getOgrenciSiniflar = (id, bypass = false) => withCache(`/ogrenciler
 export const getSiniflar = (bypass = false) => withCache('/siniflar/', () => API.get('/siniflar/'), bypass);
 export const getSiniflarBasic = (bypass = false) => withCache('/siniflar/?basic=true', () => API.get('/siniflar/?basic=true'), bypass);
 export const createSinif = (params) => API.post('/siniflar/', null, { params });
+export const updateSinif = (id, data) => API.put(`/siniflar/${id}`, data);
 export const deleteSinif = (id) => API.delete(`/siniflar/${id}`);
+export const getSinifKategorileri = (bypass = false) => withCache('/sinif-kategorileri/', () => API.get('/sinif-kategorileri/'), bypass);
+export const createSinifKategori = (data) => API.post('/sinif-kategorileri/', data);
+export const deleteSinifKategori = (id) => API.delete(`/sinif-kategorileri/${id}`);
 export const getSinifOgrencileri = (id, bypass = false) => withCache(`/siniflar/${id}/ogrenciler/`, () => API.get(`/siniflar/${id}/ogrenciler/`), bypass);
 
 // Finans & Ders Kayıt Endpointleri (CACHED)
@@ -308,6 +312,7 @@ export const deleteDegerlendirme = (id) => API.delete(`/degerlendirmeler/${id}`)
 // Ders Programı Endpointleri (CACHED)
 export const getDersProgrami = (bypass = false) => withCache('/ders-programi/', () => API.get('/ders-programi/'), bypass);
 export const createDersProgrami = (data) => API.post('/ders-programi/', data);
+export const updateDersProgrami = (id, data) => API.put(`/ders-programi/${id}`, data);
 export const deleteDersProgrami = (id) => API.delete(`/ders-programi/${id}`);
 
 // Yoklama Endpointleri

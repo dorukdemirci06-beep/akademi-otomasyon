@@ -727,7 +727,7 @@ const Finans = () => {
 
  {/* Birleşik Açılır Arama Listesi Paneli */}
  {isStudentDropdownOpen && (
- <div className="absolute left-0 right-0 top-full mt-1 bg-white/40 dark:bg-black/20 backdrop-blur-md border border-slate-200/50 dark:border-white/10 shadow-xl rounded-2xl z-50 max-h-56 overflow-y-auto p-1.5 space-y-0.5 animate-in fade-in duration-150 custom-scrollbar">
+ <div className="absolute left-0 right-0 top-full mt-1 glass-dropdown rounded-2xl z-50 max-h-56 overflow-y-auto p-1.5 space-y-0.5 animate-in fade-in duration-150 custom-scrollbar">
  {filteredFormOgrenciler.length === 0 ? (
  <div className="py-4 text-center text-xs text-slate-500 italic">
  Aradığınız kriterlere uygun öğrenci bulunamadı.

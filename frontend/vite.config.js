@@ -37,6 +37,8 @@ export default defineConfig({
     })
   ],
   build: {
+    target: ['es2019', 'chrome80', 'safari13', 'firefox78'],
+    cssTarget: ['chrome80', 'safari13', 'firefox78'],
     chunkSizeWarningLimit: 1500
   }
 })

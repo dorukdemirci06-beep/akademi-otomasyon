@@ -76,11 +76,20 @@ class Ogrenci(Base):
             return [s.sinif.sinif_adi for s in self.siniflar if s.sinif]
         return []
 
+class SinifKategori(Base):
+    __tablename__ = "sinif_kategorileri"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ad = Column(String, nullable=False, index=True)
+    akademi_adi = Column(String, nullable=True, default="Test1", index=True)
+
+
 class Sinif(Base):
     __tablename__ = "siniflar"
 
     id = Column(Integer, primary_key=True, index=True)
     sinif_adi = Column(String, nullable=False, index=True)
+    kategori = Column(String, nullable=True, index=True)
     ogretmen_adi = Column(String, nullable=True)
     derslik_id = Column(Integer, ForeignKey("derslikler.id"), nullable=True)
     kapasite = Column(Integer, default=20)

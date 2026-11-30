@@ -4,8 +4,19 @@ from datetime import datetime
 
 
 # ==================== SINIF SCHEMAS ====================
+class SinifKategoriCreate(BaseModel):
+    ad: str
+
+class SinifKategoriResponse(BaseModel):
+    id: int
+    ad: str
+    akademi_adi: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
 class SinifBase(BaseModel):
     sinif_adi: str
+    kategori: Optional[str] = None
     ogretmen_adi: Optional[str] = None
     derslik_id: Optional[int] = None
     kapasite: int = 20
@@ -17,6 +28,13 @@ class SinifCreate(SinifBase):
     ders_adi: Optional[str] = None
     ogretmen_adi: Optional[str] = None
     renk: Optional[str] = "indigo"
+
+class SinifUpdate(BaseModel):
+    sinif_adi: Optional[str] = None
+    kategori: Optional[str] = None
+    ogretmen_adi: Optional[str] = None
+    derslik_id: Optional[int] = None
+    kapasite: Optional[int] = None
 
 class SinifResponse(SinifBase):
     id: int

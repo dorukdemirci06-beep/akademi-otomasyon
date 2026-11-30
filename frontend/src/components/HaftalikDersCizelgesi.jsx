@@ -35,10 +35,25 @@ const HaftalikDersCizelgesi = ({
  setSelectedSinifId,
  handleDeleteDers,
  onTelafiClick,
+ isEditMode = false,
+ onEditDers,
  readonly = false
 }) => {
  return (
  <>
+ <style>{`
+   @keyframes editGreenBorderBlink {
+     0%, 100% {
+       box-shadow: 0 0 0 1.5px #2eb82e, 0 0 10px rgba(46, 184, 46, 0.55);
+     }
+     50% {
+       box-shadow: 0 0 0 1.5px rgba(46, 184, 46, 0.12), 0 0 2px rgba(46, 184, 46, 0.05);
+     }
+   }
+   .edit-mode-blink-border {
+     animation: editGreenBorderBlink 1.25s infinite ease-in-out !important;
+   }
+ `}</style>
  {/* HAFTALIK DERS PROGRAMI SEKSİYONU */}
  <div className="neo-card rounded-3xl p-6 space-y-4 text-slate-800 dark:text-slate-100">
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b pb-3">
@@ -46,9 +61,16 @@ const HaftalikDersCizelgesi = ({
  <Calendar className="w-5 h-5 text-[#0284c7]" />
  <span>Haftalık Ders Çizelgesi</span>
  </h2>
+ {isEditMode ? (
+ <span className="text-xs font-bold text-[#2eb82e] animate-pulse flex items-center gap-1.5">
+ <span className="w-2 h-2 rounded-full bg-[#2eb82e] inline-block"></span>
+ Düzenleme modu aktif: Düzenlemek istediğiniz dersin üzerine tıklayın.
+ </span>
+ ) : (
  <span className="text-xs text-slate-500 dark:text-slate-400">
  Güne tıklayarak sütunu yatayda genişletip tüm detayları okuyabilirsiniz.
  </span>
+ )}
  </div>
 
  <div className="flex flex-col lg:flex-row gap-2.5 pt-2 w-full items-stretch transition-all duration-500 ease-in-out">
@@ -106,12 +128,19 @@ const HaftalikDersCizelgesi = ({
  <div key={time} className="flex flex-col sm:flex-row gap-1.5 w-full">
  {dersler.map(ders => {
  const isSelected = selectedSinifId === ders.sinif_id.toString();
+ const isEditableCard = isEditMode && Number(ders.id) > 0;
  const cardStyle = getStyleForRenk(ders.renk);
  return (
  <div
  key={ders.id}
  onClick={(e) => {
  e.stopPropagation();
+ if (isEditMode) {
+   if (Number(ders.id) > 0 && onEditDers) {
+     onEditDers(ders);
+   }
+   return;
+ }
  if (setSelectedSinifId && ders.sinif_id) {
  setSelectedSinifId(ders.sinif_id.toString());
  }
@@ -123,7 +152,11 @@ const HaftalikDersCizelgesi = ({
  className={`group/card relative cursor-pointer transition-all duration-300 transform hover:scale-[1.02] flex-1 min-w-0 ${
  isExpanded ? 'p-3' : 'p-2'
  } ${cardStyle} ${
- isSelected ? 'ring-2 ring-emerald-500 ring-offset-1 ring-offset-slate-100 dark:ring-offset-[#1b1f27]' : ''
+ isEditableCard
+   ? 'edit-mode-blink-border'
+   : isSelected
+   ? 'ring-2 ring-emerald-500 ring-offset-1 ring-offset-slate-100 dark:ring-offset-[#1b1f27]'
+   : ''
  }`}
  >
  {!readonly && (

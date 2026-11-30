@@ -41,6 +41,7 @@ def auto_migrate():
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS notlar VARCHAR;"))
             
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS akademi_adi VARCHAR DEFAULT 'Test1';"))
+            conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS kategori VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS ogretmen_adi VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS derslik_id INTEGER;"))
             
@@ -89,6 +90,14 @@ def seed_initial_user():
             test1 = models.Akademi(name="Test1")
             db.add(test1)
             db.commit()
+
+        all_akademiler = db.query(models.Akademi).all()
+        for ak in all_akademiler:
+            existing_kat_count = db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == ak.name).count()
+            if existing_kat_count == 0:
+                for default_kat in ("Dans", "Müzik", "Bale"):
+                    db.add(models.SinifKategori(ad=default_kat, akademi_adi=ak.name))
+        db.commit()
 
         first_ak = db.query(models.Akademi).first()
         default_ak_name = first_ak.name if first_ak else "Test1"

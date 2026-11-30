@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Users, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock, Check } from 'lucide-react';
-import { getOgrenciler, getSiniflar, getSiniflarBasic, createSinif, deleteSinif, getSinifOgrencileri, getOnKayitlar, createDersProgrami, deleteDersProgrami, getDerslikler, createDerslik, deleteDerslik, getOgretmenler } from '../services/api';
+import { Users, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock, Check, FolderKanban, ArrowLeft, Edit } from 'lucide-react';
+import { getOgrenciler, getSiniflar, getSiniflarBasic, createSinif, updateSinif, deleteSinif, getSinifOgrencileri, getOnKayitlar, createDersProgrami, deleteDersProgrami, getDerslikler, createDerslik, deleteDerslik, getOgretmenler, getSinifKategorileri, createSinifKategori, deleteSinifKategori } from '../services/api';
 import { Link } from 'react-router-dom';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -89,9 +89,17 @@ const Siniflar = () => {
  const [dersliklerList, setDersliklerList] = useState([]);
  const [yeniDerslik, setYeniDerslik] = useState({ ad: '' });
 
+ // Dallar / Kategoriler State
+ const [kategorilerList, setKategorilerList] = useState([]);
+ const [selectedKategori, setSelectedKategori] = useState(null); // null = Kategori Seçim Ekranı, '__TUMU__' = Tümü, '__KATEGORISIZ__' = Kategorisiz, veya kategori adı ('Dans', 'Müzik' vb.)
+ const [showKategoriModal, setShowKategoriModal] = useState(false);
+ const [yeniKategoriAdi, setYeniKategoriAdi] = useState('');
+ const [editingSinifKategori, setEditingSinifKategori] = useState(null); // { id, sinif_adi, kategori }
+
  // Sınıf Ekleme Sub-Modal State
  const [showEkleModal, setShowEkleModal] = useState(false);
  const [yeniSinifAdi, setYeniSinifAdi] = useState('');
+ const [yeniSinifKategori, setYeniSinifKategori] = useState('');
  const [addSchedule, setAddSchedule] = useState(false);
  const [scheduleData, setScheduleData] = useState({
  gun: 'Pazartesi',
@@ -138,11 +146,70 @@ const Siniflar = () => {
    }
  };
 
+ const fetchKategoriler = async () => {
+   try {
+     const res = await getSinifKategorileri(true);
+     setKategorilerList(res.data || []);
+   } catch (err) {
+     console.error('Kategoriler yüklenirken hata:', err);
+   }
+ };
+
  useEffect(() => {
  fetchSiniflarModal();
  fetchDerslikler();
  fetchTeachers();
+ fetchKategoriler();
  }, []);
+
+ const handleCreateKategori = async (e) => {
+   e.preventDefault();
+   if (!yeniKategoriAdi.trim()) return;
+   try {
+     await createSinifKategori({ ad: yeniKategoriAdi.trim() });
+     showToast(`"${yeniKategoriAdi.trim()}" dalı / kategorisi oluşturuldu.`);
+     setYeniKategoriAdi('');
+     fetchKategoriler();
+   } catch (err) {
+     showToast(err.response?.data?.detail || 'Kategori oluşturulamadı.', 'error');
+   }
+ };
+
+ const handleDeleteKategori = (id, ad) => {
+   openConfirm({
+     title: 'Dal / Kategori Sil',
+     message: `"${ad}" kategorisini silmek istediğinize emin misiniz? Bu kategorideki sınıflar silinmez, kategorisiz olarak kalır.`,
+     type: 'danger',
+     confirmText: 'Kategoriyi Sil',
+     onConfirm: async () => {
+       try {
+         await deleteSinifKategori(id);
+         showToast(`"${ad}" kategorisi silindi.`);
+         if (selectedKategori === ad) setSelectedKategori(null);
+         fetchKategoriler();
+         fetchSiniflarModal();
+       } catch (err) {
+         showToast('Kategori silinemedi.', 'error');
+       }
+     }
+   });
+ };
+
+ const handleUpdateSinifKategoriSubmit = async (e) => {
+   e.preventDefault();
+   if (!editingSinifKategori) return;
+   try {
+     await updateSinif(editingSinifKategori.id, {
+       kategori: editingSinifKategori.kategori || null
+     });
+     showToast(`"${editingSinifKategori.sinif_adi}" sınıfının kategorisi güncellendi.`);
+     setEditingSinifKategori(null);
+     fetchKategoriler();
+     fetchSiniflarModal();
+   } catch (err) {
+     showToast('Sınıf kategorisi güncellenemedi.', 'error');
+   }
+ };
 
  const loadDashboardData = async () => {
  try {
@@ -256,8 +323,10 @@ const Siniflar = () => {
  try {
  const teacherName = scheduleData.ogretmen_adi ? scheduleData.ogretmen_adi.trim() : null;
  const derslikId = scheduleData.derslik_id ? parseInt(scheduleData.derslik_id) : null;
+ const katVal = yeniSinifKategori && yeniSinifKategori.trim() ? yeniSinifKategori.trim() : null;
  const payload = {
    sinif_adi: yeniSinifAdi.trim(),
+   kategori: katVal,
    ogretmen_adi: teacherName,
    derslik_id: derslikId
  };
@@ -269,9 +338,14 @@ const Siniflar = () => {
    payload.renk = scheduleData.renk;
  }
 
+ if (katVal && !kategorilerList.some(k => k.ad.toLowerCase() === katVal.toLowerCase())) {
+   try { await createSinifKategori({ ad: katVal }); } catch (_) {}
+ }
  await createSinif(payload);
  setYeniSinifAdi('');
+ setYeniSinifKategori('');
  setAddSchedule(false);
+ fetchKategoriler();
  setScheduleData({
  gun: 'Pazartesi',
  baslangic_saati: '10:00',
@@ -379,6 +453,28 @@ const Siniflar = () => {
  }
  };
 
+ // Birleştirilmiş benzersiz kategori isimleri
+ const allKategoriNames = Array.from(new Set([
+   ...kategorilerList.map(k => k.ad),
+   ...siniflarList.map(s => s.kategori).filter(Boolean)
+ ]));
+ const kategorisizSiniflar = siniflarList.filter(s => !s.kategori || !s.kategori.trim());
+ const filteredSiniflarList = selectedKategori === '__TUMU__'
+   ? siniflarList
+   : selectedKategori === '__KATEGORISIZ__'
+   ? kategorisizSiniflar
+   : selectedKategori
+   ? siniflarList.filter(s => (s.kategori || '').toLowerCase() === selectedKategori.toLowerCase())
+   : [];
+
+ const openYeniSinifModal = () => {
+   const defaultKat = (selectedKategori && selectedKategori !== '__TUMU__' && selectedKategori !== '__KATEGORISIZ__')
+     ? selectedKategori
+     : '';
+   setYeniSinifKategori(defaultKat);
+   setShowEkleModal(true);
+ };
+
  return (
  <div className="space-y-6 pb-24">
  <div className="neo-card p-6 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -388,10 +484,17 @@ const Siniflar = () => {
  Mevcut Sınıflar & Branşlar
  </h1>
  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
- Sınıflarınızı, öğretmen atamalarını ve ders programlarını yönetin.
+ Dallara (Dans, Müzik vb.) göre sınıflarınızı, öğretmen atamalarını ve ders programlarını yönetin.
  </p>
  </div>
-         <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto mt-4 md:mt-0">
+         <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto mt-4 md:mt-0 flex-wrap">
+          <button
+            onClick={() => setShowKategoriModal(true)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-full transition flex items-center justify-center gap-2 cursor-pointer w-full sm:w-auto shadow-sm"
+          >
+            <FolderKanban className="w-4 h-4" />
+            <span>Dallar / Kategoriler</span>
+          </button>
           <button
             onClick={() => setShowDerslikModal(true)}
             className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm rounded-full transition flex items-center justify-center gap-2 cursor-pointer w-full sm:w-auto"
@@ -400,7 +503,7 @@ const Siniflar = () => {
             <span>Derslikler</span>
           </button>
           <button
-            onClick={() => setShowEkleModal(true)}
+            onClick={openYeniSinifModal}
             className="px-4 py-2 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white font-bold text-sm rounded-full transition flex items-center justify-center gap-2 -emerald-900/30 cursor-pointer w-full sm:w-auto"
           >
             <Plus className="w-5 h-5" />
@@ -408,13 +511,178 @@ const Siniflar = () => {
           </button>
         </div>
  </div>
- <div className="neo-card rounded-2xl p-6">
+
+ {/* EĞER HENÜZ KATEGORİ SEÇİLMEDİYSE: DAL / KATEGORİ SEÇİM EKRANI */}
+ {selectedKategori === null ? (
+   <div className="neo-card rounded-2xl p-6 space-y-5">
+     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200 dark:border-slate-700/60 pb-3">
+       <div>
+         <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+           <FolderKanban className="w-5 h-5 text-indigo-500" />
+           <span>Dal / Kategori Seçin</span>
+         </h2>
+         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+           Görüntülemek istediğiniz dalın (örn. Dans, Müzik) üzerine tıklayarak o dalın altındaki sınıfları listeleyin.
+         </p>
+       </div>
+       <button
+         type="button"
+         onClick={() => setShowKategoriModal(true)}
+         className="px-3.5 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-full transition flex items-center gap-1.5 cursor-pointer"
+       >
+         <Plus className="w-3.5 h-3.5" />
+         <span>Yeni Dal / Kategori Oluştur</span>
+       </button>
+     </div>
+
+     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+       {allKategoriNames.map((katName) => {
+         const katSiniflar = siniflarList.filter(s => (s.kategori || '').toLowerCase() === katName.toLowerCase());
+         const katOgrenciSayisi = katSiniflar.reduce((acc, s) => acc + (s.ogrenci_sayisi || 0), 0);
+         return (
+           <div
+             key={katName}
+             onClick={() => setSelectedKategori(katName)}
+             className="neo-card p-6 rounded-2xl border border-slate-200/70 dark:border-slate-700/60 hover:border-indigo-500 dark:hover:border-indigo-500 hover:scale-[1.01] transition cursor-pointer group flex flex-col justify-between gap-4"
+           >
+             <div className="flex items-start justify-between gap-3">
+               <div>
+                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-500">DAL / KATEGORİ</span>
+                 <h3 className="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1 group-hover:text-indigo-500 transition">
+                   {katName}
+                 </h3>
+               </div>
+               <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                 <FolderKanban className="w-5 h-5" />
+               </div>
+             </div>
+             <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs font-bold">
+               <span className="text-slate-600 dark:text-slate-300">{katSiniflar.length} Sınıf / Branş</span>
+               <span className="text-[#2eb82e]">{katOgrenciSayisi} Kayıtlı Öğrenci →</span>
+             </div>
+           </div>
+         );
+       })}
+
+       {kategorisizSiniflar.length > 0 && (
+         <div
+           onClick={() => setSelectedKategori('__KATEGORISIZ__')}
+           className="neo-card p-6 rounded-2xl border border-amber-500/30 hover:border-amber-500 hover:scale-[1.01] transition cursor-pointer group flex flex-col justify-between gap-4"
+         >
+           <div className="flex items-start justify-between gap-3">
+             <div>
+               <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500">DALA ATANMAMIŞ</span>
+               <h3 className="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1 group-hover:text-amber-500 transition">
+                 Kategorisiz Sınıflar
+               </h3>
+             </div>
+             <div className="w-11 h-11 rounded-full bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+               <BookOpen className="w-5 h-5" />
+             </div>
+           </div>
+           <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs font-bold">
+             <span className="text-slate-600 dark:text-slate-300">{kategorisizSiniflar.length} Sınıf / Branş</span>
+             <span className="text-amber-500">Görüntüle & Dal Ata →</span>
+           </div>
+         </div>
+       )}
+
+       <div
+         onClick={() => setSelectedKategori('__TUMU__')}
+         className="neo-card p-6 rounded-2xl border border-sky-500/30 hover:border-sky-500 hover:scale-[1.01] transition cursor-pointer group flex flex-col justify-between gap-4"
+       >
+         <div className="flex items-start justify-between gap-3">
+           <div>
+             <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-500">GENEL LİSTE</span>
+             <h3 className="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1 group-hover:text-sky-500 transition">
+               Tüm Sınıflar
+             </h3>
+           </div>
+           <div className="w-11 h-11 rounded-full bg-[#0284c7] text-white flex items-center justify-center shrink-0 shadow-sm">
+             <BookOpen className="w-5 h-5" />
+           </div>
+         </div>
+         <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs font-bold">
+           <span className="text-slate-600 dark:text-slate-300">Toplam {siniflarList.length} Sınıf</span>
+           <span className="text-sky-500">Tümünü Gör →</span>
+         </div>
+       </div>
+
+       <div
+         onClick={() => setShowKategoriModal(true)}
+         className="neo-card p-6 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#2eb82e] dark:hover:border-[#2eb82e] transition cursor-pointer group flex flex-col items-center justify-center text-center gap-2 min-h-[148px]"
+       >
+         <div className="w-11 h-11 rounded-full bg-[#2eb82e]/15 text-[#2eb82e] flex items-center justify-center group-hover:bg-[#2eb82e] group-hover:text-white transition">
+           <Plus className="w-6 h-6" />
+         </div>
+         <span className="text-sm font-bold text-slate-700 dark:text-slate-200 group-hover:text-[#2eb82e] transition">
+           + Yeni Dal / Kategori Ekle
+         </span>
+         <span className="text-xs text-slate-400">Örn: Dans, Müzik, Resim, Tiyatro</span>
+       </div>
+     </div>
+   </div>
+ ) : (
+ <div className="neo-card rounded-2xl p-6 space-y-5">
+   {/* Üst Kategori Navigasyon Çubuğu */}
+   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-200 dark:border-slate-700/60 pb-4">
+     <div className="flex items-center gap-2.5 flex-wrap">
+       <button
+         type="button"
+         onClick={() => setSelectedKategori(null)}
+         className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition flex items-center gap-1.5 cursor-pointer"
+       >
+         <ArrowLeft className="w-3.5 h-3.5" />
+         <span>Dallara Dön</span>
+       </button>
+       <div className="h-4 w-[1px] bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
+       {allKategoriNames.map((katName) => (
+         <button
+           key={katName}
+           type="button"
+           onClick={() => setSelectedKategori(katName)}
+           className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer ${
+             selectedKategori === katName
+               ? 'bg-indigo-600 text-white shadow-sm'
+               : 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+           }`}
+         >
+           {katName} ({siniflarList.filter(s => (s.kategori || '').toLowerCase() === katName.toLowerCase()).length})
+         </button>
+       ))}
+       {kategorisizSiniflar.length > 0 && (
+         <button
+           type="button"
+           onClick={() => setSelectedKategori('__KATEGORISIZ__')}
+           className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer ${
+             selectedKategori === '__KATEGORISIZ__'
+               ? 'bg-amber-500 text-white shadow-sm'
+               : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
+           }`}
+         >
+           Kategorisiz ({kategorisizSiniflar.length})
+         </button>
+       )}
+       <button
+         type="button"
+         onClick={() => setSelectedKategori('__TUMU__')}
+         className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer ${
+           selectedKategori === '__TUMU__'
+             ? 'bg-[#0284c7] text-white shadow-sm'
+             : 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+         }`}
+       >
+         Tümü ({siniflarList.length})
+       </button>
+     </div>
+   </div>
 {/* Modal Table */}
  <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700/50">
  <table className="w-full text-left border-collapse">
  <thead>
  <tr className="border-b text-xs font-bold text-slate-500 dark:text-slate-400 tracking-wider">
  <th className="py-3 px-4">SINIF / BRANŞ ADI</th>
+ <th className="py-3 px-4">DAL / KATEGORİ</th>
  <th className="py-3 px-4">ÖĞRETMEN</th>
  <th className="py-3 px-4">DERSLİK</th>
  <th className="py-3 px-4">TÜM ATANAN DERS SAATLERİ</th>
@@ -425,14 +693,14 @@ const Siniflar = () => {
  <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60 text-sm">
  {siniflarLoading ? (
  <tr>
- <td colSpan="6" className="text-center py-6 text-slate-400">Sınıflar yükleniyor...</td>
+ <td colSpan="7" className="text-center py-6 text-slate-400">Sınıflar yükleniyor...</td>
  </tr>
- ) : siniflarList.length === 0 ? (
+ ) : filteredSiniflarList.length === 0 ? (
  <tr>
- <td colSpan="6" className="text-center py-6 text-slate-400">Henüz kayıtlı sınıf yok.</td>
+ <td colSpan="7" className="text-center py-6 text-slate-400">Bu kategoride henüz kayıtlı sınıf yok.</td>
  </tr>
  ) : (
- siniflarList.map((s) => {
+ filteredSiniflarList.map((s) => {
  const uniqueTeachers = Array.from(new Set([
    s.ogretmen_adi,
    ...(s.ders_programi || []).map(dp => dp.ogretmen_adi)
@@ -448,6 +716,21 @@ const Siniflar = () => {
  <span className="-transparent px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
  {s.sinif_adi}
  </span>
+ </td>
+ <td className="py-3.5 px-4">
+ <button
+   type="button"
+   onClick={() => setEditingSinifKategori({ id: s.id, sinif_adi: s.sinif_adi, kategori: s.kategori || '' })}
+   className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+     s.kategori
+       ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/25'
+       : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25'
+   }`}
+   title="Sınıfın dalını / kategorisini değiştirmek için tıklayın"
+ >
+   <span>{s.kategori || 'Dal Ata'}</span>
+   <Edit className="w-3 h-3 opacity-75" />
+ </button>
  </td>
  <td className="py-3.5 px-4">
  {uniqueTeachers.length === 0 ? (
@@ -530,10 +813,10 @@ const Siniflar = () => {
   <div className="md:hidden space-y-4">
   {siniflarLoading ? (
   <div className="text-center py-6 text-slate-400">Sınıflar yükleniyor...</div>
-  ) : siniflarList.length === 0 ? (
-  <div className="text-center py-6 text-slate-400">Henüz kayıtlı sınıf yok.</div>
+  ) : filteredSiniflarList.length === 0 ? (
+  <div className="text-center py-6 text-slate-400">Bu kategoride henüz kayıtlı sınıf yok.</div>
   ) : (
-  siniflarList.map((s) => {
+  filteredSiniflarList.map((s) => {
   const uniqueTeachers = Array.from(new Set([
     s.ogretmen_adi,
     ...(s.ders_programi || []).map(dp => dp.ogretmen_adi)
@@ -545,10 +828,18 @@ const Siniflar = () => {
   ].filter(Boolean)));
   return (
   <div key={s.id} className="neo-card p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3 bg-white dark:bg-[#15181e] shadow-sm">
-      <div className="flex flex-wrap items-center gap-1.5 border-b pb-2 border-slate-100 dark:border-slate-800/60">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b pb-2 border-slate-100 dark:border-slate-800/60">
         <span className="-transparent px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
         {s.sinif_adi}
         </span>
+        <button
+          type="button"
+          onClick={() => setEditingSinifKategori({ id: s.id, sinif_adi: s.sinif_adi, kategori: s.kategori || '' })}
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 inline-flex items-center gap-1"
+        >
+          <span>{s.kategori || 'Dal Ata'}</span>
+          <Edit className="w-3 h-3" />
+        </button>
       </div>
       
       <div className="flex flex-col gap-2 text-xs text-slate-600 dark:text-slate-300 mt-1">
@@ -606,7 +897,99 @@ const Siniflar = () => {
   )}
   </div>
  </div>
+ )}
  
+      {/* ================= MODAL: Dallar / Kategoriler Yönetimi ================= */}
+      {showKategoriModal && (
+        <div className="fixed inset-0 backdrop-blur-md z-[60] flex items-center justify-center p-4">
+          <div className="neo-card max-w-lg w-full p-6 rounded-2xl space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700/50 pb-4 mb-2">
+              <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                <FolderKanban className="w-5 h-5 text-indigo-500" />
+                <span>Dal / Kategori Yönetimi</span>
+              </h3>
+              <button onClick={() => setShowKategoriModal(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
+            </div>
+
+            <form onSubmit={handleCreateKategori} className="flex gap-2 items-end pb-4 border-b border-slate-100 dark:border-slate-700/50">
+              <div className="flex-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Yeni Dal / Kategori Adı</label>
+                <input
+                  required
+                  type="text"
+                  value={yeniKategoriAdi}
+                  onChange={e => setYeniKategoriAdi(e.target.value)}
+                  className="neo-input w-full px-3.5 py-2 rounded-full text-sm"
+                  placeholder="Örn: Dans, Müzik, Tiyatro, Resim"
+                />
+              </div>
+              <button type="submit" className="px-4 py-2 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white font-bold text-sm rounded-full transition cursor-pointer">
+                Ekle
+              </button>
+            </form>
+
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+              {kategorilerList.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-4">Henüz tanımlı bir dal / kategori bulunmuyor.</p>
+              ) : (
+                kategorilerList.map(k => (
+                  <div key={k.id} className="flex justify-between items-center p-3 neo-input rounded-full">
+                    <div className="flex items-center gap-2">
+                      <FolderKanban className="w-4 h-4 text-indigo-500" />
+                      <strong className="text-slate-800 dark:text-slate-100 text-sm">{k.ad}</strong>
+                    </div>
+                    <button onClick={() => handleDeleteKategori(k.id, k.ad)} className="text-red-500 hover:text-red-700 p-1 cursor-pointer" title="Kategoriyi Sil">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-200 dark:border-slate-700/50">
+               <button onClick={() => setShowKategoriModal(false)} className="px-4 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold rounded-full cursor-pointer">Kapat</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: Sınıfın Kategorisini Değiştir ================= */}
+      {editingSinifKategori && (
+        <div className="fixed inset-0 backdrop-blur-md z-[65] flex items-center justify-center p-4">
+          <div className="neo-card max-w-sm w-full p-6 rounded-2xl space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700/50 pb-3">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                <FolderKanban className="w-4 h-4 text-indigo-500" />
+                <span>"{editingSinifKategori.sinif_adi}" Dalı / Kategorisi</span>
+              </h3>
+              <button onClick={() => setEditingSinifKategori(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
+            </div>
+            <form onSubmit={handleUpdateSinifKategoriSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Dal / Kategori Seçin</label>
+                <SearchableSelect
+                  value={editingSinifKategori.kategori}
+                  onChange={(val) => setEditingSinifKategori({ ...editingSinifKategori, kategori: val })}
+                  options={[
+                    { value: '', label: '-- Kategorisiz --' },
+                    ...allKategoriNames.map(k => ({ value: k, label: k }))
+                  ]}
+                  placeholder="-- Dal / Kategori Seçin --"
+                  searchPlaceholder="Kategori ara..."
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/50">
+                <button type="button" onClick={() => setEditingSinifKategori(null)} className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-full cursor-pointer">
+                  İptal
+                </button>
+                <button type="submit" className="px-4 py-1.5 bg-[#2eb82e] hover:bg-[#269926] text-white text-xs font-bold rounded-full cursor-pointer">
+                  Kaydet
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ================= MODAL: Derslikler ================= */}
       {showDerslikModal && (
         <div className="fixed inset-0 backdrop-blur-md z-[60] flex items-center justify-center p-4">
@@ -663,6 +1046,20 @@ const Siniflar = () => {
             </div>
 
             <form onSubmit={handleCreateSinif} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Dal / Kategori</label>
+                <SearchableSelect
+                  value={yeniSinifKategori}
+                  onChange={(val) => setYeniSinifKategori(val)}
+                  options={[
+                    { value: '', label: '-- Kategorisiz / Genel --' },
+                    ...allKategoriNames.map(k => ({ value: k, label: k }))
+                  ]}
+                  placeholder="-- Dal / Kategori Seçin (Örn: Dans, Müzik) --"
+                  searchPlaceholder="Dal / Kategori ara..."
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Sınıf / Branş Adı *</label>
                 <input

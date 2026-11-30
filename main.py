@@ -180,6 +180,8 @@ def ensure_schema_columns():
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS ogrenci_meslek VARCHAR;"))
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS veli_meslek VARCHAR;"))
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS dogum_tarihi VARCHAR;"))
+            models.Base.metadata.create_all(bind=engine)
+            conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS kategori VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS ogretmen_adi VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS derslik_id INTEGER;"))
             conn.execute(text("UPDATE odemeler SET akademi_adi = ogrenciler.akademi_adi FROM ogrenciler WHERE odemeler.ogrenci_id = ogrenciler.id AND odemeler.akademi_adi IS DISTINCT FROM ogrenciler.akademi_adi;"))
@@ -601,11 +603,85 @@ def delete_ogrenci_sinif(
     return {"mesaj": "Öğrenci dersten başarıyla çıkarıldı."}
 
 
+# ==================== SINIF KATEGORİ (DAL) ENDPOINTLERİ ====================
+@app.get("/sinif-kategorileri/", response_model=List[schemas.SinifKategoriResponse])
+def get_sinif_kategorileri(
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    ak_name = current_user.akademi_adi or "Test1"
+    kategoriler = db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == ak_name).order_by(models.SinifKategori.id.asc()).all()
+    existing_names = {k.ad.strip().lower() for k in kategoriler if k.ad}
+
+    # Mevcut sınıflarda yazılı olup tabloda olmayan kategorileri de otomatik senkronize et
+    sinif_kats = db.query(models.Sinif.kategori).filter(
+        models.Sinif.akademi_adi == ak_name,
+        models.Sinif.kategori != None
+    ).distinct().all()
+    added_any = False
+    for (kat_val,) in sinif_kats:
+        if kat_val and kat_val.strip() and kat_val.strip().lower() not in existing_names:
+            yeni_k = models.SinifKategori(ad=kat_val.strip(), akademi_adi=ak_name)
+            db.add(yeni_k)
+            existing_names.add(kat_val.strip().lower())
+            added_any = True
+    if added_any:
+        db.commit()
+        kategoriler = db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == ak_name).order_by(models.SinifKategori.id.asc()).all()
+    return kategoriler
+
+
+@app.post("/sinif-kategorileri/", response_model=schemas.SinifKategoriResponse, status_code=status.HTTP_201_CREATED)
+def create_sinif_kategori(
+    item: schemas.SinifKategoriCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    ad_clean = (item.ad or "").strip()
+    if not ad_clean:
+        raise HTTPException(status_code=400, detail="Kategori / Dal adı boş olamaz.")
+    ak_name = current_user.akademi_adi or "Test1"
+    mevcut = db.query(models.SinifKategori).filter(
+        models.SinifKategori.akademi_adi == ak_name,
+        models.SinifKategori.ad.ilike(ad_clean)
+    ).first()
+    if mevcut:
+        return mevcut
+    yeni = models.SinifKategori(ad=ad_clean, akademi_adi=ak_name)
+    db.add(yeni)
+    db.commit()
+    db.refresh(yeni)
+    return yeni
+
+
+@app.delete("/sinif-kategorileri/{kategori_id}", status_code=status.HTTP_200_OK)
+def delete_sinif_kategori(
+    kategori_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    ak_name = current_user.akademi_adi or "Test1"
+    kat = db.query(models.SinifKategori).filter(
+        models.SinifKategori.id == kategori_id,
+        models.SinifKategori.akademi_adi == ak_name
+    ).first()
+    if not kat:
+        raise HTTPException(status_code=404, detail="Kategori bulunamadı.")
+    db.query(models.Sinif).filter(
+        models.Sinif.akademi_adi == ak_name,
+        models.Sinif.kategori == kat.ad
+    ).update({models.Sinif.kategori: None}, synchronize_session=False)
+    db.delete(kat)
+    db.commit()
+    return {"mesaj": "Kategori silindi."}
+
+
 # ==================== SINIF ENDPOINTLERİ ====================
 @app.post("/siniflar/", response_model=schemas.SinifResponse, status_code=status.HTTP_201_CREATED)
 def create_sinif(
     sinif_body: Optional[schemas.SinifCreate] = Body(None),
     sinif_adi: Optional[str] = Query(None),
+    kategori: Optional[str] = Query(None),
     kapasite: Optional[int] = Query(20),
     gun: Optional[str] = Query(None),
     baslangic_saati: Optional[str] = Query(None),
@@ -624,6 +700,7 @@ def create_sinif(
             raise HTTPException(status_code=400, detail="Sınıf adı zorunludur.")
         sinif = schemas.SinifCreate(
             sinif_adi=sinif_adi,
+            kategori=kategori,
             kapasite=kapasite or 20,
             gun=gun,
             baslangic_saati=baslangic_saati,
@@ -648,8 +725,10 @@ def create_sinif(
                 detail=f"Çakışma! Bu derslik {conflict.gun} günü {conflict.baslangic_saati}-{conflict.bitis_saati} saatleri arasında '{conflict_sinif}' sınıfına ayrılmıştır."
             )
 
+    kat_clean = sinif.kategori.strip() if getattr(sinif, "kategori", None) and sinif.kategori.strip() else None
     db_sinif = models.Sinif(
         sinif_adi=sinif.sinif_adi.strip(),
+        kategori=kat_clean,
         kapasite=sinif.kapasite or 20,
         ogretmen_adi=sinif.ogretmen_adi.strip() if sinif.ogretmen_adi and sinif.ogretmen_adi.strip() else None,
         derslik_id=sinif.derslik_id,
@@ -695,6 +774,7 @@ def create_sinif(
     return schemas.SinifResponse(
         id=db_sinif.id,
         sinif_adi=db_sinif.sinif_adi,
+        kategori=db_sinif.kategori,
         kapasite=db_sinif.kapasite,
         ogretmen_adi=db_sinif.ogretmen_adi,
         derslik_id=db_sinif.derslik_id,
@@ -743,6 +823,7 @@ def get_siniflar(
         res.append(schemas.SinifResponse(
             id=s.id,
             sinif_adi=s.sinif_adi,
+            kategori=s.kategori,
             kapasite=s.kapasite,
             ogretmen_adi=s.ogretmen_adi,
             derslik_id=s.derslik_id,
@@ -751,6 +832,49 @@ def get_siniflar(
             ders_programi=prog_list
         ))
     return res
+
+
+@app.put("/siniflar/{sinif_id}", response_model=schemas.SinifResponse)
+def update_sinif(
+    sinif_id: int,
+    item: schemas.SinifUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    sinif_query = db.query(models.Sinif).filter(models.Sinif.id == sinif_id)
+    if current_user.akademi_adi:
+        sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
+    sinif = sinif_query.first()
+    if not sinif:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
+
+    update_data = item.model_dump(exclude_unset=True)
+    if "sinif_adi" in update_data and update_data["sinif_adi"]:
+        sinif.sinif_adi = update_data["sinif_adi"].strip()
+    if "kategori" in update_data:
+        sinif.kategori = update_data["kategori"].strip() if update_data["kategori"] and update_data["kategori"].strip() else None
+    if "ogretmen_adi" in update_data:
+        sinif.ogretmen_adi = update_data["ogretmen_adi"].strip() if update_data["ogretmen_adi"] and update_data["ogretmen_adi"].strip() else None
+    if "derslik_id" in update_data:
+        sinif.derslik_id = update_data["derslik_id"]
+    if "kapasite" in update_data and update_data["kapasite"]:
+        sinif.kapasite = update_data["kapasite"]
+
+    db.commit()
+    db.refresh(sinif)
+    count = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == sinif.id).count()
+    s_derslik_adi = sinif.derslik.ad if sinif.derslik else None
+    return schemas.SinifResponse(
+        id=sinif.id,
+        sinif_adi=sinif.sinif_adi,
+        kategori=sinif.kategori,
+        kapasite=sinif.kapasite,
+        ogretmen_adi=sinif.ogretmen_adi,
+        derslik_id=sinif.derslik_id,
+        derslik_adi=s_derslik_adi,
+        ogrenci_sayisi=count,
+        ders_programi=[]
+    )
 
 
 @app.get("/siniflar/{sinif_id}/ogrenciler/")
@@ -1409,6 +1533,7 @@ def delete_akademi(akademi_id: int, db: Session = Depends(get_db)):
         db.query(models.Personel).filter(models.Personel.akademi_adi == ak_name).delete(synchronize_session=False)
         db.query(models.OnKayit).filter(models.OnKayit.akademi_adi == ak_name).delete(synchronize_session=False)
         db.query(models.Degerlendirme).filter(models.Degerlendirme.akademi_adi == ak_name).delete(synchronize_session=False)
+        db.query(models.SinifKategori).filter(models.SinifKategori.akademi_adi == ak_name).delete(synchronize_session=False)
         db.query(models.SezonArsivi).filter(models.SezonArsivi.akademi_adi == ak_name).delete(synchronize_session=False)
         db.query(models.Kullanici).filter(
             models.Kullanici.akademi_adi == ak_name,
@@ -1439,8 +1564,11 @@ def create_akademi(
     existing = db.query(models.Akademi).filter(models.Akademi.name == akademi.name.strip()).first()
     if existing:
         raise HTTPException(status_code=400, detail="Bu isimde bir akademi zaten mevcut!")
-    yeni_ak = models.Akademi(name=akademi.name.strip())
+    ak_clean = akademi.name.strip()
+    yeni_ak = models.Akademi(name=ak_clean)
     db.add(yeni_ak)
+    for default_kat in ("Dans", "Müzik", "Bale"):
+        db.add(models.SinifKategori(ad=default_kat, akademi_adi=ak_clean))
     db.commit()
     db.refresh(yeni_ak)
     return yeni_ak
@@ -1481,6 +1609,8 @@ def kurulum_akademi(data: schemas.AkademiKurulumCreate, db: Session = Depends(ge
             akademi_adi=ak_name
         )
         db.add(yeni_user)
+        for default_kat in ("Dans", "Müzik", "Bale"):
+            db.add(models.SinifKategori(ad=default_kat, akademi_adi=ak_name))
         db.commit()
         db.refresh(yeni_ak)
         db.refresh(yeni_user)
@@ -2360,6 +2490,73 @@ def create_ders_programi(
         ogretmen_adi=yeni_ders.ogretmen_adi,
         renk=yeni_ders.renk,
         derslik_id=yeni_ders.derslik_id,
+        sinif_adi=sinif.sinif_adi,
+        derslik_adi=derslik_adi
+    )
+
+@app.put("/ders-programi/{ders_id}", response_model=schemas.DersProgramiResponse)
+def update_ders_programi(
+    ders_id: int,
+    item: schemas.DersProgramiCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    ders = db.query(models.DersProgrami).filter(models.DersProgrami.id == ders_id).first()
+    if not ders:
+        raise HTTPException(status_code=404, detail="Ders programı kaydı bulunamadı.")
+
+    sinif_query = db.query(models.Sinif).filter(models.Sinif.id == item.sinif_id)
+    if current_user.akademi_adi:
+        sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
+    sinif = sinif_query.first()
+    if not sinif:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
+
+    if item.derslik_id:
+        conflict = db.query(models.DersProgrami).filter(
+            models.DersProgrami.id != ders_id,
+            models.DersProgrami.derslik_id == item.derslik_id,
+            models.DersProgrami.gun == item.gun.strip(),
+            models.DersProgrami.baslangic_saati < item.bitis_saati.strip(),
+            models.DersProgrami.bitis_saati > item.baslangic_saati.strip()
+        ).first()
+        if conflict:
+            conflict_sinif = conflict.sinif.sinif_adi if conflict.sinif else "Bilinmeyen Sınıf"
+            raise HTTPException(
+                status_code=400,
+                detail=f"Çakışma! Bu derslik {conflict.gun} günü {conflict.baslangic_saati}-{conflict.bitis_saati} saatleri arasında '{conflict_sinif}' sınıfına ayrılmıştır."
+            )
+
+    ders.sinif_id = item.sinif_id
+    ders.gun = item.gun.strip()
+    ders.baslangic_saati = item.baslangic_saati.strip()
+    ders.bitis_saati = item.bitis_saati.strip()
+    ders.ders_adi = item.ders_adi.strip() if item.ders_adi else sinif.sinif_adi
+    ders.ogretmen_adi = item.ogretmen_adi.strip() if item.ogretmen_adi else None
+    ders.renk = item.renk or "indigo"
+    ders.derslik_id = item.derslik_id
+
+    if item.ogretmen_adi and item.ogretmen_adi.strip():
+        sinif.ogretmen_adi = item.ogretmen_adi.strip()
+    if item.derslik_id:
+        sinif.derslik_id = item.derslik_id
+
+    db.commit()
+    db.refresh(ders)
+
+    derslik_obj = db.query(models.Derslik).filter(models.Derslik.id == ders.derslik_id).first() if ders.derslik_id else None
+    derslik_adi = derslik_obj.ad if derslik_obj else None
+
+    return schemas.DersProgramiResponse(
+        id=ders.id,
+        sinif_id=ders.sinif_id,
+        gun=ders.gun,
+        baslangic_saati=ders.baslangic_saati,
+        bitis_saati=ders.bitis_saati,
+        ders_adi=ders.ders_adi,
+        ogretmen_adi=ders.ogretmen_adi,
+        renk=ders.renk,
+        derslik_id=ders.derslik_id,
         sinif_adi=sinif.sinif_adi,
         derslik_adi=derslik_adi
     )

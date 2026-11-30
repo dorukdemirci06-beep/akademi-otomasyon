@@ -72,7 +72,7 @@ const Navbar = ({ currentUser, onLogout }) => {
       )}
 
     <header className="neo-card sticky top-0 z-50 mb-6 !rounded-none !border-x-0 !border-t-0 border-b border-[rgba(255,255,255,0.1)]">
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-10">
         <div className="flex justify-between h-16 items-center">
           {/* Mobile Hamburger Toggle & Brand Logo */}
           <div className="flex items-center gap-2 sm:gap-3 flex-1 shrink-0">
