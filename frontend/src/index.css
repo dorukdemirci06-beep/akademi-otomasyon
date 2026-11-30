@@ -12,6 +12,44 @@
   --color-neo-bg-dark: #22262e;
 }
 
+
+/* Adaptive Root Scaling for Wide Screens & 1x Non-Retina Desktops (e.g. 2012 iMac macOS 10.13) */
+html {
+  font-size: 16px;
+}
+
+@media (min-width: 1600px) {
+  html {
+    font-size: 19px;
+  }
+}
+
+@media (min-width: 1850px) {
+  html {
+    font-size: 22px;
+  }
+}
+
+@media (min-width: 2400px) {
+  html {
+    font-size: 28px;
+  }
+}
+
+@media (min-width: 1024px) and (-webkit-max-device-pixel-ratio: 1.05),
+       (min-width: 1024px) and (max-resolution: 105dpi) {
+  html {
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 1800px) and (-webkit-max-device-pixel-ratio: 1.05),
+       (min-width: 1800px) and (max-resolution: 105dpi) {
+  html {
+    font-size: 22.5px;
+  }
+}
+
 body {
   background-color: var(--color-neo-bg-light);
   color: #334155;

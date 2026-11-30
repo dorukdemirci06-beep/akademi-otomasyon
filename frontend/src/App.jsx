@@ -41,6 +41,32 @@ function App() {
   });
 
   useEffect(() => {
+    const updateAdaptiveScale = () => {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1440;
+      const dpr = window.devicePixelRatio || 1;
+      let baseFontSize = 16;
+
+      if (vw >= 1024) {
+        if (dpr <= 1.05) {
+          // 1x non-Retina masaüstü ekranlar (örn. 2012 iMac 1920x1080 veya 2560x1440)
+          baseFontSize = Math.min(30, Math.max(20, 16 * (vw / 1366)));
+        } else if (vw > 1560) {
+          // Geniş yüksek çözünürlüklü ekranlar
+          baseFontSize = Math.min(28, 16 * (vw / 1536));
+        } else {
+          // Standart ölçekli dizüstü bilgisayarlar (örn. Lenovo %125-%150 DPI -> 1280px-1536px)
+          baseFontSize = 16;
+        }
+      }
+      document.documentElement.style.fontSize = `${baseFontSize.toFixed(2)}px`;
+    };
+
+    updateAdaptiveScale();
+    window.addEventListener('resize', updateAdaptiveScale);
+    return () => window.removeEventListener('resize', updateAdaptiveScale);
+  }, []);
+
+  useEffect(() => {
     const checkStatus = async () => {
       try {
         const res = await getPublicSystemStatus();
