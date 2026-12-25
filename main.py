@@ -181,6 +181,13 @@ def ensure_schema_columns():
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS veli_meslek VARCHAR;"))
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS dogum_tarihi VARCHAR;"))
             models.Base.metadata.create_all(bind=engine)
+            if engine.dialect.name == "sqlite":
+                cols_info = [row[1] for row in conn.execute(text("PRAGMA table_info(sinif_kategorileri)")).fetchall()]
+                if "ders_tipi" not in cols_info:
+                    conn.execute(text("ALTER TABLE sinif_kategorileri ADD COLUMN ders_tipi VARCHAR DEFAULT 'Grup';"))
+            else:
+                conn.execute(text("ALTER TABLE sinif_kategorileri ADD COLUMN IF NOT EXISTS ders_tipi VARCHAR DEFAULT 'Grup';"))
+            conn.execute(text("UPDATE sinif_kategorileri SET ders_tipi = 'Grup' WHERE ders_tipi IS NULL OR TRIM(ders_tipi) = '';"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS kategori VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS ogretmen_adi VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS derslik_id INTEGER;"))
@@ -604,6 +611,71 @@ def delete_ogrenci_sinif(
 
 
 # ==================== SINIF KATEGORİ (DAL) ENDPOINTLERİ ====================
+def normalize_ders_tipi(val: Optional[str]) -> str:
+    raw = (val or "").strip().lower()
+    if raw.startswith("özel") or raw.startswith("ozel"):
+        return "Özel"
+    return "Grup"
+
+
+def get_kategori_tip_map(db: Session, akademi_adi: Optional[str]) -> dict:
+    q = db.query(models.SinifKategori)
+    if akademi_adi:
+        q = q.filter(models.SinifKategori.akademi_adi == akademi_adi)
+    return {
+        (k.ad or "").strip().lower(): normalize_ders_tipi(getattr(k, "ders_tipi", "Grup"))
+        for k in q.all()
+        if k.ad
+    }
+
+
+def get_sinif_ogrenci_isimleri(sinif_obj) -> List[str]:
+    if not sinif_obj:
+        return []
+    rels = getattr(sinif_obj, "ogrenciler", None) or []
+    aktif_names = []
+    all_names = []
+    for rel in rels:
+        ogr = getattr(rel, "ogrenci", None)
+        if not ogr:
+            continue
+        full_name = f"{(ogr.isim or '').strip()} {(ogr.soyisim or '').strip()}".strip()
+        if not full_name:
+            continue
+        if full_name not in all_names:
+            all_names.append(full_name)
+        if (getattr(ogr, "durum", None) or "Aktif") != "Pasif" and full_name not in aktif_names:
+            aktif_names.append(full_name)
+    return aktif_names if aktif_names else all_names
+
+
+def format_ozel_ders_label(ogrenci_isimleri: List[str], kategori: Optional[str], fallback_sinif_adi: str) -> str:
+    if not ogrenci_isimleri:
+        return fallback_sinif_adi
+    isim_str = ", ".join(ogrenci_isimleri)
+    kat_label = (kategori or "").strip()
+    if not kat_label:
+        return f"{isim_str} Özel Ders"
+    kat_lower = kat_label.lower()
+    if kat_lower.endswith("özel ders") or kat_lower.endswith("ozel ders"):
+        return f"{isim_str} {kat_label}"
+    if kat_lower.endswith("özel") or kat_lower.endswith("ozel"):
+        return f"{isim_str} {kat_label} Ders"
+    return f"{isim_str} {kat_label} Özel Ders"
+
+
+def compute_sinif_gorunen_ad(sinif_adi: str, kategori: Optional[str], ders_tipi: str, ogrenci_isimleri: List[str]) -> str:
+    if normalize_ders_tipi(ders_tipi) == "Özel":
+        return format_ozel_ders_label(ogrenci_isimleri, kategori, sinif_adi)
+    return sinif_adi
+
+
+def yoklama_deducts_credit(durum: Optional[str], is_ozel: bool) -> bool:
+    if is_ozel and (durum or "").strip().lower() in ("mazeret", "mazeretli", "ertelendi"):
+        return False
+    return True
+
+
 @app.get("/sinif-kategorileri/", response_model=List[schemas.SinifKategoriResponse])
 def get_sinif_kategorileri(
     db: Session = Depends(get_db),
@@ -621,7 +693,7 @@ def get_sinif_kategorileri(
     added_any = False
     for (kat_val,) in sinif_kats:
         if kat_val and kat_val.strip() and kat_val.strip().lower() not in existing_names:
-            yeni_k = models.SinifKategori(ad=kat_val.strip(), akademi_adi=ak_name)
+            yeni_k = models.SinifKategori(ad=kat_val.strip(), ders_tipi="Grup", akademi_adi=ak_name)
             db.add(yeni_k)
             existing_names.add(kat_val.strip().lower())
             added_any = True
@@ -640,6 +712,7 @@ def create_sinif_kategori(
     ad_clean = (item.ad or "").strip()
     if not ad_clean:
         raise HTTPException(status_code=400, detail="Kategori / Dal adı boş olamaz.")
+    tip_clean = normalize_ders_tipi(item.ders_tipi)
     ak_name = current_user.akademi_adi or "Test1"
     mevcut = db.query(models.SinifKategori).filter(
         models.SinifKategori.akademi_adi == ak_name,
@@ -647,11 +720,54 @@ def create_sinif_kategori(
     ).first()
     if mevcut:
         return mevcut
-    yeni = models.SinifKategori(ad=ad_clean, akademi_adi=ak_name)
+    yeni = models.SinifKategori(ad=ad_clean, ders_tipi=tip_clean, akademi_adi=ak_name)
     db.add(yeni)
     db.commit()
     db.refresh(yeni)
     return yeni
+
+
+@app.put("/sinif-kategorileri/{kategori_id}", response_model=schemas.SinifKategoriResponse)
+def update_sinif_kategori(
+    kategori_id: int,
+    item: schemas.SinifKategoriUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    ak_name = current_user.akademi_adi or "Test1"
+    kat = db.query(models.SinifKategori).filter(
+        models.SinifKategori.id == kategori_id,
+        models.SinifKategori.akademi_adi == ak_name
+    ).first()
+    if not kat:
+        raise HTTPException(status_code=404, detail="Kategori bulunamadı.")
+
+    old_ad = kat.ad
+    if item.ad is not None:
+        ad_clean = item.ad.strip()
+        if not ad_clean:
+            raise HTTPException(status_code=400, detail="Kategori / Dal adı boş olamaz.")
+        if ad_clean.lower() != (old_ad or "").strip().lower():
+            duplicate = db.query(models.SinifKategori).filter(
+                models.SinifKategori.akademi_adi == ak_name,
+                models.SinifKategori.ad.ilike(ad_clean),
+                models.SinifKategori.id != kategori_id
+            ).first()
+            if duplicate:
+                raise HTTPException(status_code=400, detail="Bu isimde başka bir dal / kategori zaten mevcut.")
+        kat.ad = ad_clean
+        if old_ad and old_ad != ad_clean:
+            db.query(models.Sinif).filter(
+                models.Sinif.akademi_adi == ak_name,
+                models.Sinif.kategori == old_ad
+            ).update({models.Sinif.kategori: ad_clean}, synchronize_session=False)
+
+    if item.ders_tipi is not None:
+        kat.ders_tipi = normalize_ders_tipi(item.ders_tipi)
+
+    db.commit()
+    db.refresh(kat)
+    return kat
 
 
 @app.delete("/sinif-kategorileri/{kategori_id}", status_code=status.HTTP_200_OK)
@@ -711,19 +827,52 @@ def create_sinif(
             renk=renk or "indigo"
         )
 
-    if sinif.gun and sinif.baslangic_saati and sinif.bitis_saati and sinif.derslik_id:
-        conflict = db.query(models.DersProgrami).filter(
-            models.DersProgrami.derslik_id == sinif.derslik_id,
-            models.DersProgrami.gun == sinif.gun.strip(),
-            models.DersProgrami.baslangic_saati < sinif.bitis_saati.strip(),
-            models.DersProgrami.bitis_saati > sinif.baslangic_saati.strip()
-        ).first()
-        if conflict:
-            conflict_sinif = conflict.sinif.sinif_adi if conflict.sinif else "Bilinmeyen Sınıf"
-            raise HTTPException(
-                status_code=400,
-                detail=f"Çakışma! Bu derslik {conflict.gun} günü {conflict.baslangic_saati}-{conflict.bitis_saati} saatleri arasında '{conflict_sinif}' sınıfına ayrılmıştır."
-            )
+    # Oluşturulacak ders saati slotlarını hazırla (çoklu slot veya tekil alanlar)
+    slots_to_create = []
+    if getattr(sinif, "ders_programi_slots", None):
+        for sl in sinif.ders_programi_slots:
+            if sl.gun and sl.baslangic_saati and sl.bitis_saati:
+                slots_to_create.append({
+                    "gun": sl.gun.strip(),
+                    "baslangic_saati": sl.baslangic_saati.strip(),
+                    "bitis_saati": sl.bitis_saati.strip(),
+                    "ders_adi": sl.ders_adi.strip() if sl.ders_adi and sl.ders_adi.strip() else None,
+                    "ogretmen_adi": sl.ogretmen_adi.strip() if sl.ogretmen_adi and sl.ogretmen_adi.strip() else (sinif.ogretmen_adi.strip() if sinif.ogretmen_adi and sinif.ogretmen_adi.strip() else None),
+                    "derslik_id": sl.derslik_id if sl.derslik_id is not None else sinif.derslik_id,
+                    "renk": sl.renk or sinif.renk or "indigo"
+                })
+    elif sinif.gun and sinif.baslangic_saati and sinif.bitis_saati:
+        slots_to_create.append({
+            "gun": sinif.gun.strip(),
+            "baslangic_saati": sinif.baslangic_saati.strip(),
+            "bitis_saati": sinif.bitis_saati.strip(),
+            "ders_adi": sinif.ders_adi.strip() if sinif.ders_adi and sinif.ders_adi.strip() else None,
+            "ogretmen_adi": sinif.ogretmen_adi.strip() if sinif.ogretmen_adi and sinif.ogretmen_adi.strip() else None,
+            "derslik_id": sinif.derslik_id,
+            "renk": sinif.renk or "indigo"
+        })
+
+    # Tüm slotlar için derslik çakışması kontrolü (hem veritabanı hem kendi aralarında)
+    for idx, sl in enumerate(slots_to_create):
+        if sl["derslik_id"]:
+            conflict = db.query(models.DersProgrami).filter(
+                models.DersProgrami.derslik_id == sl["derslik_id"],
+                models.DersProgrami.gun == sl["gun"],
+                models.DersProgrami.baslangic_saati < sl["bitis_saati"],
+                models.DersProgrami.bitis_saati > sl["baslangic_saati"]
+            ).first()
+            if conflict:
+                conflict_sinif = conflict.sinif.sinif_adi if conflict.sinif else "Bilinmeyen Sınıf"
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Çakışma! Bu derslik {conflict.gun} günü {conflict.baslangic_saati}-{conflict.bitis_saati} saatleri arasında '{conflict_sinif}' sınıfına ayrılmıştır."
+                )
+            for other in slots_to_create[idx + 1:]:
+                if other["derslik_id"] == sl["derslik_id"] and other["gun"] == sl["gun"] and sl["baslangic_saati"] < other["bitis_saati"] and sl["bitis_saati"] > other["baslangic_saati"]:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Çakışma! Aynı derslik için {sl['gun']} günü çakışan iki ders saati girdiniz."
+                    )
 
     kat_clean = sinif.kategori.strip() if getattr(sinif, "kategori", None) and sinif.kategori.strip() else None
     db_sinif = models.Sinif(
@@ -738,38 +887,84 @@ def create_sinif(
     db.commit()
     db.refresh(db_sinif)
 
+    # Eğer sınıf oluşturulurken başlangıç öğrencileri seçildiyse (özellikle özel derslerde) kaydet
+    enrolled_names = []
+    if getattr(sinif, "ogrenci_ids", None):
+        ak_name = current_user.akademi_adi or "Test1"
+        unique_ids = []
+        for oid in sinif.ogrenci_ids:
+            if oid is not None and int(oid) not in unique_ids:
+                unique_ids.append(int(oid))
+        if unique_ids:
+            valid_students = db.query(models.Ogrenci).filter(
+                models.Ogrenci.id.in_(unique_ids),
+                models.Ogrenci.akademi_adi == ak_name
+            ).all()
+            valid_map = {o.id: o for o in valid_students}
+            for oid in unique_ids:
+                ogr = valid_map.get(oid)
+                if ogr:
+                    db.add(models.OgrenciSinif(
+                        ogrenci_id=ogr.id,
+                        sinif_id=db_sinif.id,
+                        kalan_ders_hakki=0
+                    ))
+                    full_name = f"{(ogr.isim or '').strip()} {(ogr.soyisim or '').strip()}".strip()
+                    if full_name:
+                        enrolled_names.append(full_name)
+            db.commit()
+
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi or "Test1")
+    ders_tipi = kat_tip_map.get((db_sinif.kategori or "").strip().lower(), "Grup")
+    gorunen_ad = compute_sinif_gorunen_ad(db_sinif.sinif_adi, db_sinif.kategori, ders_tipi, enrolled_names)
+
     derslik_adi = db_sinif.derslik.ad if db_sinif.derslik else None
     ders_programi_list = []
 
-    # Eğer sınıf oluşturulurken gün ve saat atandıysa otomatik ders programı kaydı oluştur
-    if sinif.gun and sinif.baslangic_saati and sinif.bitis_saati:
-        yeni_ders = models.DersProgrami(
-            sinif_id=db_sinif.id,
-            gun=sinif.gun.strip(),
-            baslangic_saati=sinif.baslangic_saati.strip(),
-            bitis_saati=sinif.bitis_saati.strip(),
-            ders_adi=sinif.ders_adi.strip() if sinif.ders_adi else db_sinif.sinif_adi,
-            ogretmen_adi=sinif.ogretmen_adi.strip() if sinif.ogretmen_adi and sinif.ogretmen_adi.strip() else None,
-            derslik_id=sinif.derslik_id,
-            renk=sinif.renk or "indigo"
-        )
-        db.add(yeni_ders)
-        db.commit()
-        db.refresh(yeni_ders)
+    # Eğer sınıf oluşturulurken gün/saat slotları atandıysa tümünü oluştur
+    if slots_to_create:
+        slot_derslik_ids = {sl["derslik_id"] for sl in slots_to_create if sl["derslik_id"]}
+        derslik_name_map = {}
+        if slot_derslik_ids:
+            for d_obj in db.query(models.Derslik).filter(models.Derslik.id.in_(slot_derslik_ids)).all():
+                derslik_name_map[d_obj.id] = d_obj.ad
 
-        ders_programi_list.append(schemas.DersProgramiResponse(
-            id=yeni_ders.id,
-            sinif_id=yeni_ders.sinif_id,
-            gun=yeni_ders.gun,
-            baslangic_saati=yeni_ders.baslangic_saati,
-            bitis_saati=yeni_ders.bitis_saati,
-            ders_adi=yeni_ders.ders_adi,
-            ogretmen_adi=yeni_ders.ogretmen_adi,
-            derslik_id=yeni_ders.derslik_id,
-            derslik_adi=derslik_adi,
-            renk=yeni_ders.renk,
-            sinif_adi=db_sinif.sinif_adi
-        ))
+        created_dp_objs = []
+        for sl in slots_to_create:
+            yeni_ders = models.DersProgrami(
+                sinif_id=db_sinif.id,
+                gun=sl["gun"],
+                baslangic_saati=sl["baslangic_saati"],
+                bitis_saati=sl["bitis_saati"],
+                ders_adi=sl["ders_adi"] or db_sinif.sinif_adi,
+                ogretmen_adi=sl["ogretmen_adi"],
+                derslik_id=sl["derslik_id"],
+                renk=sl["renk"]
+            )
+            db.add(yeni_ders)
+            created_dp_objs.append(yeni_ders)
+        db.commit()
+
+        for yeni_ders in created_dp_objs:
+            db.refresh(yeni_ders)
+            sl_derslik_adi = derslik_name_map.get(yeni_ders.derslik_id) if yeni_ders.derslik_id else None
+            ders_programi_list.append(schemas.DersProgramiResponse(
+                id=yeni_ders.id,
+                sinif_id=yeni_ders.sinif_id,
+                gun=yeni_ders.gun,
+                baslangic_saati=yeni_ders.baslangic_saati,
+                bitis_saati=yeni_ders.bitis_saati,
+                ders_adi=yeni_ders.ders_adi,
+                ogretmen_adi=yeni_ders.ogretmen_adi,
+                derslik_id=yeni_ders.derslik_id,
+                derslik_adi=sl_derslik_adi,
+                renk=yeni_ders.renk,
+                sinif_adi=db_sinif.sinif_adi,
+                ders_tipi=ders_tipi,
+                kategori=db_sinif.kategori,
+                ogrenci_isimleri=enrolled_names,
+                gorunen_ad=gorunen_ad
+            ))
 
     return schemas.SinifResponse(
         id=db_sinif.id,
@@ -779,8 +974,11 @@ def create_sinif(
         ogretmen_adi=db_sinif.ogretmen_adi,
         derslik_id=db_sinif.derslik_id,
         derslik_adi=derslik_adi,
-        ogrenci_sayisi=0,
-        ders_programi=ders_programi_list
+        ogrenci_sayisi=len(enrolled_names),
+        ders_programi=ders_programi_list,
+        ders_tipi=ders_tipi,
+        ogrenci_isimleri=enrolled_names,
+        gorunen_ad=gorunen_ad
     )
 
 
@@ -792,16 +990,21 @@ def get_siniflar(
 ):
     query = db.query(models.Sinif).options(
         joinedload(models.Sinif.derslik),
-        joinedload(models.Sinif.ogrenciler),
+        joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci),
         joinedload(models.Sinif.ders_programi).joinedload(models.DersProgrami.derslik)
     )
     if current_user.akademi_adi:
         query = query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     siniflar = query.all()
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
     
     res = []
     for s in siniflar:
         count = len(s.ogrenciler or [])
+        ogrenci_isimleri = get_sinif_ogrenci_isimleri(s)
+        ders_tipi = kat_tip_map.get((s.kategori or "").strip().lower(), "Grup")
+        gorunen_ad = compute_sinif_gorunen_ad(s.sinif_adi, s.kategori, ders_tipi, ogrenci_isimleri)
+
         program_items = getattr(s, "ders_programi", None) or []
         prog_list = []
         for p in program_items:
@@ -817,7 +1020,11 @@ def get_siniflar(
                 derslik_id=p.derslik_id,
                 derslik_adi=p_derslik_adi,
                 renk=p.renk or "indigo",
-                sinif_adi=s.sinif_adi
+                sinif_adi=s.sinif_adi,
+                ders_tipi=ders_tipi,
+                kategori=s.kategori,
+                ogrenci_isimleri=ogrenci_isimleri,
+                gorunen_ad=gorunen_ad
             ))
 
         s_derslik_adi = s.derslik.ad if s.derslik else None
@@ -830,7 +1037,10 @@ def get_siniflar(
             derslik_id=s.derslik_id,
             derslik_adi=s_derslik_adi,
             ogrenci_sayisi=count,
-            ders_programi=prog_list
+            ders_programi=prog_list,
+            ders_tipi=ders_tipi,
+            ogrenci_isimleri=ogrenci_isimleri,
+            gorunen_ad=gorunen_ad
         ))
     return res
 
@@ -844,7 +1054,7 @@ def update_sinif(
 ):
     sinif_query = db.query(models.Sinif).options(
         joinedload(models.Sinif.derslik),
-        joinedload(models.Sinif.ogrenciler)
+        joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci)
     ).filter(models.Sinif.id == sinif_id)
     if current_user.akademi_adi:
         sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
@@ -865,6 +1075,7 @@ def update_sinif(
         sinif.kapasite = update_data["kapasite"]
 
     count = len(sinif.ogrenciler or [])
+    ogrenci_isimleri = get_sinif_ogrenci_isimleri(sinif)
     s_derslik_adi = sinif.derslik.ad if sinif.derslik else None
     s_id = sinif.id
     s_adi = sinif.sinif_adi
@@ -874,6 +1085,10 @@ def update_sinif(
     s_did = sinif.derslik_id
 
     db.commit()
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
+    ders_tipi = kat_tip_map.get((s_kat or "").strip().lower(), "Grup")
+    gorunen_ad = compute_sinif_gorunen_ad(s_adi, s_kat, ders_tipi, ogrenci_isimleri)
+
     return schemas.SinifResponse(
         id=s_id,
         sinif_adi=s_adi,
@@ -883,7 +1098,10 @@ def update_sinif(
         derslik_id=s_did,
         derslik_adi=s_derslik_adi,
         ogrenci_sayisi=count,
-        ders_programi=[]
+        ders_programi=[],
+        ders_tipi=ders_tipi,
+        ogrenci_isimleri=ogrenci_isimleri,
+        gorunen_ad=gorunen_ad
     )
 
 
@@ -2363,11 +2581,19 @@ def get_ders_programi(
     query = db.query(models.DersProgrami).join(models.DersProgrami.sinif).outerjoin(models.DersProgrami.derslik)
     if current_user.akademi_adi:
         query = query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
-    program = query.options(joinedload(models.DersProgrami.sinif), joinedload(models.DersProgrami.derslik)).all()
+    program = query.options(
+        joinedload(models.DersProgrami.sinif).joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci),
+        joinedload(models.DersProgrami.derslik)
+    ).all()
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
     res = []
     for item in program:
         sinif_adi = item.sinif.sinif_adi if item.sinif else None
         derslik_adi = item.derslik.ad if item.derslik else None
+        kategori = item.sinif.kategori if item.sinif else None
+        ders_tipi = kat_tip_map.get((kategori or "").strip().lower(), "Grup")
+        ogrenci_isimleri = get_sinif_ogrenci_isimleri(item.sinif)
+        gorunen_ad = compute_sinif_gorunen_ad(sinif_adi or "", kategori, ders_tipi, ogrenci_isimleri) if sinif_adi else None
         res.append(schemas.DersProgramiResponse(
             id=item.id,
             sinif_id=item.sinif_id,
@@ -2379,7 +2605,11 @@ def get_ders_programi(
             renk=item.renk or "indigo",
             derslik_id=item.derslik_id,
             sinif_adi=sinif_adi,
-            derslik_adi=derslik_adi
+            derslik_adi=derslik_adi,
+            ders_tipi=ders_tipi,
+            kategori=kategori,
+            ogrenci_isimleri=ogrenci_isimleri,
+            gorunen_ad=gorunen_ad
         ))
         
     # --- TELAFİ DERSLERİ (Current Week) ---
@@ -2409,7 +2639,9 @@ def get_ders_programi(
                     sinif_id = y.sinif_id
                     key = f"{sinif_id}_{telafi_date_str}"
                     if key not in telafi_dersleri_dict:
-                        sinif = db.query(models.Sinif).filter(models.Sinif.id == sinif_id).first()
+                        sinif = db.query(models.Sinif).options(
+                            joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci)
+                        ).filter(models.Sinif.id == sinif_id).first()
                         if sinif:
                             prog = db.query(models.DersProgrami).filter(models.DersProgrami.sinif_id == sinif_id).first()
                             baslangic = prog.baslangic_saati if prog and prog.baslangic_saati else "10:00"
@@ -2417,6 +2649,10 @@ def get_ders_programi(
                             ogretmen = prog.ogretmen_adi if prog and prog.ogretmen_adi else "Bilinmiyor"
                             d_id = prog.derslik_id if prog else None
                             d_adi = prog.derslik.ad if prog and prog.derslik else None
+                            s_kat = sinif.kategori
+                            s_tip = kat_tip_map.get((s_kat or "").strip().lower(), "Grup")
+                            s_ogr_isimleri = get_sinif_ogrenci_isimleri(sinif)
+                            s_gorunen_ad = compute_sinif_gorunen_ad(sinif.sinif_adi, s_kat, s_tip, s_ogr_isimleri)
                             
                             # Fake ID avoiding collision with normal integers (using large negative offset)
                             fake_id = -int(y.id) - 100000 
@@ -2427,12 +2663,16 @@ def get_ders_programi(
                                 gun=days_tr.get(telafi_date.weekday(), "Pazartesi"),
                                 baslangic_saati=baslangic,
                                 bitis_saati=bitis,
-                                ders_adi=f"[TELAFİ] {sinif.sinif_adi}",
+                                ders_adi=f"[TELAFİ] {s_gorunen_ad}",
                                 ogretmen_adi=ogretmen,
                                 renk="orange",
                                 derslik_id=d_id,
                                 sinif_adi=sinif.sinif_adi,
-                                derslik_adi=d_adi
+                                derslik_adi=d_adi,
+                                ders_tipi=s_tip,
+                                kategori=s_kat,
+                                ogrenci_isimleri=s_ogr_isimleri,
+                                gorunen_ad=s_gorunen_ad
                             )
             except Exception:
                 pass
@@ -2448,7 +2688,9 @@ def create_ders_programi(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    sinif_query = db.query(models.Sinif).filter(models.Sinif.id == item.sinif_id)
+    sinif_query = db.query(models.Sinif).options(
+        joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci)
+    ).filter(models.Sinif.id == item.sinif_id)
     if current_user.akademi_adi:
         sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     sinif = sinif_query.first()
@@ -2485,10 +2727,12 @@ def create_ders_programi(
 
     if item.ogretmen_adi and item.ogretmen_adi.strip() and not sinif.ogretmen_adi:
         sinif.ogretmen_adi = item.ogretmen_adi.strip()
-    if item.derslik_id and not sinif.derslik_id:
-        sinif.derslik_id = item.derslik_id
     db.commit()
     derslik_adi = db.query(models.Derslik).filter(models.Derslik.id == yeni_ders.derslik_id).first().ad if yeni_ders.derslik_id else None
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
+    ders_tipi = kat_tip_map.get((sinif.kategori or "").strip().lower(), "Grup")
+    ogrenci_isimleri = get_sinif_ogrenci_isimleri(sinif)
+    gorunen_ad = compute_sinif_gorunen_ad(sinif.sinif_adi, sinif.kategori, ders_tipi, ogrenci_isimleri)
 
     return schemas.DersProgramiResponse(
         id=yeni_ders.id,
@@ -2501,7 +2745,11 @@ def create_ders_programi(
         renk=yeni_ders.renk,
         derslik_id=yeni_ders.derslik_id,
         sinif_adi=sinif.sinif_adi,
-        derslik_adi=derslik_adi
+        derslik_adi=derslik_adi,
+        ders_tipi=ders_tipi,
+        kategori=sinif.kategori,
+        ogrenci_isimleri=ogrenci_isimleri,
+        gorunen_ad=gorunen_ad
     )
 
 @app.put("/ders-programi/{ders_id}", response_model=schemas.DersProgramiResponse)
@@ -2515,7 +2763,9 @@ def update_ders_programi(
     if not ders:
         raise HTTPException(status_code=404, detail="Ders programı kaydı bulunamadı.")
 
-    sinif_query = db.query(models.Sinif).filter(models.Sinif.id == item.sinif_id)
+    sinif_query = db.query(models.Sinif).options(
+        joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci)
+    ).filter(models.Sinif.id == item.sinif_id)
     if current_user.akademi_adi:
         sinif_query = sinif_query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     sinif = sinif_query.first()
@@ -2546,16 +2796,18 @@ def update_ders_programi(
     ders.renk = item.renk or "indigo"
     ders.derslik_id = item.derslik_id
 
-    if item.ogretmen_adi and item.ogretmen_adi.strip():
+    if item.ogretmen_adi and item.ogretmen_adi.strip() and not sinif.ogretmen_adi:
         sinif.ogretmen_adi = item.ogretmen_adi.strip()
-    if item.derslik_id:
-        sinif.derslik_id = item.derslik_id
 
     db.commit()
     db.refresh(ders)
 
     derslik_obj = db.query(models.Derslik).filter(models.Derslik.id == ders.derslik_id).first() if ders.derslik_id else None
     derslik_adi = derslik_obj.ad if derslik_obj else None
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
+    ders_tipi = kat_tip_map.get((sinif.kategori or "").strip().lower(), "Grup")
+    ogrenci_isimleri = get_sinif_ogrenci_isimleri(sinif)
+    gorunen_ad = compute_sinif_gorunen_ad(sinif.sinif_adi, sinif.kategori, ders_tipi, ogrenci_isimleri)
 
     return schemas.DersProgramiResponse(
         id=ders.id,
@@ -2568,7 +2820,11 @@ def update_ders_programi(
         renk=ders.renk,
         derslik_id=ders.derslik_id,
         sinif_adi=sinif.sinif_adi,
-        derslik_adi=derslik_adi
+        derslik_adi=derslik_adi,
+        ders_tipi=ders_tipi,
+        kategori=sinif.kategori,
+        ogrenci_isimleri=ogrenci_isimleri,
+        gorunen_ad=gorunen_ad
     )
 
 @app.delete("/ders-programi/{ders_id}", status_code=status.HTTP_200_OK)
@@ -2616,11 +2872,14 @@ def get_yoklama(
             raise HTTPException(status_code=400, detail="Geçersiz tarih formatı (YYYY-MM-DD olmalı).")
 
     yoklamalar = query.order_by(models.Yoklama.tarih.desc()).all()
+    kat_tip_map = get_kategori_tip_map(db, current_user.akademi_adi)
 
     res = []
     for y in yoklamalar:
         o_name = f"{y.ogrenci.isim} {y.ogrenci.soyisim}" if y.ogrenci else None
         s_name = y.sinif.sinif_adi if y.sinif else None
+        s_kat = y.sinif.kategori if y.sinif else None
+        s_tip = kat_tip_map.get((s_kat or "").strip().lower(), "Grup")
         res.append(schemas.YoklamaResponse(
             id=y.id,
             ogrenci_id=y.ogrenci_id,
@@ -2629,7 +2888,9 @@ def get_yoklama(
             durum=y.durum,
             aciklama=y.aciklama,
             ogrenci_adi=o_name,
-            sinif_adi=s_name
+            sinif_adi=s_name,
+            ders_tipi=s_tip,
+            kategori=s_kat
         ))
     return res
 
@@ -2662,6 +2923,9 @@ def save_yoklama_toplu(
     
     ak_name = current_user.akademi_adi or "Test1"
     akademi = db.query(models.Akademi).filter(models.Akademi.name == ak_name).first()
+    sinif_obj = db.query(models.Sinif).filter(models.Sinif.id == req.sinif_id).first()
+    kat_tip_map = get_kategori_tip_map(db, ak_name)
+    is_ozel = bool(sinif_obj and kat_tip_map.get((sinif_obj.kategori or "").strip().lower(), "Grup") == "Özel")
 
     for item in req.yoklamalar:
         aciklama_val = item.aciklama.strip() if item.aciklama and item.aciklama.strip() else None
@@ -2670,12 +2934,22 @@ def save_yoklama_toplu(
         if item.ogrenci_id in existing_map:
             # Güncelle
             rec = existing_map[item.ogrenci_id]
+            old_deducted = yoklama_deducts_credit(rec.durum, is_ozel)
+            new_deducted = yoklama_deducts_credit(item.durum, is_ozel)
             if rec.durum != "Gelmedi" and item.durum == "Gelmedi":
                 is_newly_absent = True
             rec.durum = item.durum
             rec.aciklama = aciklama_val
+
+            if old_deducted != new_deducted:
+                ogrenci_sinif = db.query(models.OgrenciSinif).filter(
+                    models.OgrenciSinif.ogrenci_id == item.ogrenci_id,
+                    models.OgrenciSinif.sinif_id == req.sinif_id
+                ).first()
+                if ogrenci_sinif:
+                    ogrenci_sinif.kalan_ders_hakki += 1 if old_deducted else -1
         else:
-            # Yeni Ekle: Sınıfın dersi yapıldığında öğrencilerin durumundan (geldi/gelmedi/mazeret) bağımsız olarak ders hakkı eksilir
+            # Yeni Ekle: Grup dersinde her durumda hak eksilir; özel derste Mazeretli/Ertelendi hak düşmez
             if item.durum == "Gelmedi":
                 is_newly_absent = True
             new_rec = models.Yoklama(
@@ -2688,13 +2962,14 @@ def save_yoklama_toplu(
             )
             db.add(new_rec)
 
-            ogrenci_sinif = db.query(models.OgrenciSinif).filter(
-                models.OgrenciSinif.ogrenci_id == item.ogrenci_id,
-                models.OgrenciSinif.sinif_id == req.sinif_id
-            ).first()
+            if yoklama_deducts_credit(item.durum, is_ozel):
+                ogrenci_sinif = db.query(models.OgrenciSinif).filter(
+                    models.OgrenciSinif.ogrenci_id == item.ogrenci_id,
+                    models.OgrenciSinif.sinif_id == req.sinif_id
+                ).first()
 
-            if ogrenci_sinif:
-                ogrenci_sinif.kalan_ders_hakki -= 1
+                if ogrenci_sinif:
+                    ogrenci_sinif.kalan_ders_hakki -= 1
         
         # WhatsApp Devamsızlık Bildirimi
         if is_newly_absent and akademi and akademi.msg_devamsizlik and akademi.is_msg_devamsizlik_active:
@@ -2742,14 +3017,20 @@ def delete_yoklama_oturum(
         existing_query = existing_query.filter(models.Yoklama.akademi_adi == current_user.akademi_adi)
     existing = existing_query.all()
 
-    for y in existing:
-        ogrenci_sinif = db.query(models.OgrenciSinif).filter(
-            models.OgrenciSinif.ogrenci_id == y.ogrenci_id,
-            models.OgrenciSinif.sinif_id == sinif_id
-        ).first()
+    ak_name = current_user.akademi_adi or "Test1"
+    sinif_obj = db.query(models.Sinif).filter(models.Sinif.id == sinif_id).first()
+    kat_tip_map = get_kategori_tip_map(db, ak_name)
+    is_ozel = bool(sinif_obj and kat_tip_map.get((sinif_obj.kategori or "").strip().lower(), "Grup") == "Özel")
 
-        if ogrenci_sinif:
-            ogrenci_sinif.kalan_ders_hakki += 1
+    for y in existing:
+        if yoklama_deducts_credit(y.durum, is_ozel):
+            ogrenci_sinif = db.query(models.OgrenciSinif).filter(
+                models.OgrenciSinif.ogrenci_id == y.ogrenci_id,
+                models.OgrenciSinif.sinif_id == sinif_id
+            ).first()
+
+            if ogrenci_sinif:
+                ogrenci_sinif.kalan_ders_hakki += 1
 
         db.delete(y)
 
@@ -3097,7 +3378,8 @@ def sezon_sonu_devri(
         "sinif_kategorileri": [
             {
                 "id": k.id,
-                "ad": k.ad
+                "ad": k.ad,
+                "ders_tipi": getattr(k, "ders_tipi", "Grup") or "Grup"
             } for k in sinif_kategorileri
         ],
         "odemeler": [
@@ -3315,8 +3597,9 @@ def sezon_geri_al(
     }
     for k_data in dump_data.get("sinif_kategorileri", []):
         k_ad = (k_data.get("ad") or "").strip()
+        k_tip = normalize_ders_tipi(k_data.get("ders_tipi", "Grup"))
         if k_ad and k_ad.lower() not in mevcut_kats:
-            db.add(models.SinifKategori(ad=k_ad, akademi_adi=akademi_adi))
+            db.add(models.SinifKategori(ad=k_ad, ders_tipi=k_tip, akademi_adi=akademi_adi))
             mevcut_kats.add(k_ad.lower())
 
     sinif_id_map = {} # old_id -> new_id

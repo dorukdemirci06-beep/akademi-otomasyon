@@ -81,6 +81,7 @@ class SinifKategori(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     ad = Column(String, nullable=False, index=True)
+    ders_tipi = Column(String, nullable=False, default="Grup") # Grup, Özel
     akademi_adi = Column(String, nullable=True, default="Test1", index=True)
 
 

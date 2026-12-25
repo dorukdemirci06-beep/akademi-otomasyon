@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Users, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock, Check, FolderKanban, ArrowLeft, Edit } from 'lucide-react';
-import { getOgrenciler, getSiniflar, getSiniflarBasic, createSinif, updateSinif, deleteSinif, getSinifOgrencileri, getOnKayitlar, createDersProgrami, deleteDersProgrami, getDerslikler, createDerslik, deleteDerslik, getOgretmenler, getSinifKategorileri, createSinifKategori, deleteSinifKategori } from '../services/api';
+import { Users, User, Search, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock, Check, FolderKanban, ArrowLeft, Edit } from 'lucide-react';
+import { getOgrenciler, getSiniflar, getSiniflarBasic, createSinif, updateSinif, deleteSinif, getSinifOgrencileri, getOnKayitlar, createDersProgrami, updateDersProgrami, deleteDersProgrami, getDerslikler, createDerslik, deleteDerslik, getOgretmenler, getSinifKategorileri, createSinifKategori, updateSinifKategori, deleteSinifKategori } from '../services/api';
 import { Link } from 'react-router-dom';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -94,24 +94,29 @@ const Siniflar = () => {
  const [selectedKategori, setSelectedKategori] = useState(null); // null = Kategori Seçim Ekranı, '__TUMU__' = Tümü, '__KATEGORISIZ__' = Kategorisiz, veya kategori adı ('Dans', 'Müzik' vb.)
  const [showKategoriModal, setShowKategoriModal] = useState(false);
  const [yeniKategoriAdi, setYeniKategoriAdi] = useState('');
+ const [yeniKategoriTipi, setYeniKategoriTipi] = useState('Grup'); // 'Grup' | 'Özel'
  const [editingSinifKategori, setEditingSinifKategori] = useState(null); // { id, sinif_adi, kategori }
 
  // Sınıf Ekleme Sub-Modal State
  const [showEkleModal, setShowEkleModal] = useState(false);
  const [yeniSinifAdi, setYeniSinifAdi] = useState('');
+ const [sinifAdiManuallyEdited, setSinifAdiManuallyEdited] = useState(false);
  const [yeniSinifKategori, setYeniSinifKategori] = useState('');
+ const [ogrencilerList, setOgrencilerList] = useState([]);
+ const [selectedOgrenciIds, setSelectedOgrenciIds] = useState([]);
+ const [ogrenciSearch, setOgrenciSearch] = useState('');
  const [addSchedule, setAddSchedule] = useState(false);
  const [scheduleData, setScheduleData] = useState({
- gun: 'Pazartesi',
- baslangic_saati: '10:00',
- ders_suresi: '60',
  ogretmen_adi: '',
- derslik_id: '',
  renk: 'indigo'
  });
+ const [createScheduleSlots, setCreateScheduleSlots] = useState([
+ { gun: 'Pazartesi', baslangic_saati: '10:00', ders_suresi: '60', derslik_id: '' }
+ ]);
 
  // Sınıf Ders Saati Ata/Düzenle Modal State
  const [selectedSinifSchedule, setSelectedSinifSchedule] = useState(null);
+ const [editingSlotId, setEditingSlotId] = useState(null);
  const [newScheduleForm, setNewScheduleForm] = useState({
  gun: 'Pazartesi',
  baslangic_saati: '10:00',
@@ -155,29 +160,77 @@ const Siniflar = () => {
    }
  };
 
+ const fetchOgrencilerList = async () => {
+   try {
+     const res = await getOgrenciler('Aktif');
+     setOgrencilerList(res.data || []);
+   } catch (err) {
+     console.error('Öğrenciler yüklenirken hata:', err);
+   }
+ };
+
  useEffect(() => {
  fetchSiniflarModal();
  fetchDerslikler();
  fetchTeachers();
  fetchKategoriler();
+ fetchOgrencilerList();
  }, []);
+
+ const getKategoriTipi = (katName) => {
+   if (!katName) return 'Grup';
+   const found = kategorilerList.find(k => (k.ad || '').trim().toLowerCase() === katName.trim().toLowerCase());
+   return found?.ders_tipi === 'Özel' ? 'Özel' : 'Grup';
+ };
+
+ const formatOzelDersLabel = (names, katName, fallback = '') => {
+   if (!names || names.length === 0) return fallback;
+   const isimStr = names.join(', ');
+   const katLabel = (katName || '').trim();
+   if (!katLabel) return `${isimStr} Özel Ders`;
+   const katLower = katLabel.toLowerCase();
+   if (katLower.endsWith('özel ders') || katLower.endsWith('ozel ders')) {
+     return `${isimStr} ${katLabel}`;
+   }
+   if (katLower.endsWith('özel') || katLower.endsWith('ozel')) {
+     return `${isimStr} ${katLabel} Ders`;
+   }
+   return `${isimStr} ${katLabel} Özel Ders`;
+ };
 
  const handleCreateKategori = async (e) => {
    e.preventDefault();
    const cleanAd = yeniKategoriAdi.trim();
    if (!cleanAd) return;
+   const tip = yeniKategoriTipi === 'Özel' ? 'Özel' : 'Grup';
    setYeniKategoriAdi('');
+   setYeniKategoriTipi('Grup');
    const tempId = Date.now();
-   setKategorilerList(prev => [...prev, { id: tempId, ad: cleanAd }]);
+   setKategorilerList(prev => [...prev, { id: tempId, ad: cleanAd, ders_tipi: tip }]);
    try {
-     const res = await createSinifKategori({ ad: cleanAd });
+     const res = await createSinifKategori({ ad: cleanAd, ders_tipi: tip });
      if (res?.data) {
        setKategorilerList(prev => prev.map(k => k.id === tempId ? res.data : k));
      }
-     showToast(`"${cleanAd}" dalı / kategorisi oluşturuldu.`);
+     showToast(`"${cleanAd}" (${tip === 'Özel' ? 'Özel Ders' : 'Grup Dersi'}) dalı oluşturuldu.`);
    } catch (err) {
      fetchKategoriler();
      showToast(err.response?.data?.detail || 'Kategori oluşturulamadı.', 'error');
+   }
+ };
+
+ const handleToggleKategoriTipi = async (kat) => {
+   const nextTip = kat.ders_tipi === 'Özel' ? 'Grup' : 'Özel';
+   setKategorilerList(prev => prev.map(k => k.id === kat.id ? { ...k, ders_tipi: nextTip } : k));
+   setSiniflarList(prev => prev.map(s => (s.kategori || '').toLowerCase() === (kat.ad || '').toLowerCase() ? { ...s, ders_tipi: nextTip } : s));
+   try {
+     await updateSinifKategori(kat.id, { ders_tipi: nextTip });
+     fetchSiniflarModal(true);
+     showToast(`"${kat.ad}" dalı "${nextTip === 'Özel' ? 'Özel Ders' : 'Grup Dersi'}" olarak güncellendi.`);
+   } catch (err) {
+     fetchKategoriler();
+     fetchSiniflarModal(true);
+     showToast('Dal tipi güncellenemedi.', 'error');
    }
  };
 
@@ -282,15 +335,60 @@ const Siniflar = () => {
    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
  };
 
+ const calculateDurationMinutes = (startTime, endTime) => {
+   if (!startTime || !endTime) return '60';
+   try {
+     const [sh, sm] = startTime.substring(0, 5).split(':').map(Number);
+     const [eh, em] = endTime.substring(0, 5).split(':').map(Number);
+     const diff = (eh * 60 + em) - (sh * 60 + sm);
+     return diff > 0 ? String(diff) : '60';
+   } catch {
+     return '60';
+   }
+ };
+
  const handleOpenScheduleModal = (s) => {
    setSelectedSinifSchedule(s);
+   setEditingSlotId(null);
    const existingTeacher = s.ogretmen_adi || (s.ders_programi && s.ders_programi.length > 0 ? s.ders_programi[0].ogretmen_adi : '');
-   const existingDerslik = s.derslik_id || (s.ders_programi && s.ders_programi.length > 0 ? s.ders_programi[0].derslik_id : '');
-   setNewScheduleForm(prev => ({
-     ...prev,
+   const existingRenk = (s.ders_programi && s.ders_programi.length > 0 && s.ders_programi[0].renk) ? s.ders_programi[0].renk : 'indigo';
+   setNewScheduleForm({
+     gun: 'Pazartesi',
+     baslangic_saati: '10:00',
+     ders_suresi: '60',
+     ders_adi: '',
      ogretmen_adi: existingTeacher || '',
-     derslik_id: existingDerslik || ''
-   }));
+     renk: existingRenk,
+     derslik_id: ''
+   });
+ };
+
+ const handleStartEditScheduleSlot = (dp) => {
+   setEditingSlotId(dp.id);
+   setNewScheduleForm({
+     gun: dp.gun || 'Pazartesi',
+     baslangic_saati: (dp.baslangic_saati || '10:00').substring(0, 5),
+     ders_suresi: calculateDurationMinutes(dp.baslangic_saati, dp.bitis_saati),
+     ders_adi: dp.ders_adi || '',
+     ogretmen_adi: dp.ogretmen_adi || selectedSinifSchedule?.ogretmen_adi || '',
+     renk: dp.renk || 'indigo',
+     derslik_id: dp.derslik_id || ''
+   });
+ };
+
+ const handleCancelEditScheduleSlot = () => {
+   setEditingSlotId(null);
+   const existingTeacher = selectedSinifSchedule?.ogretmen_adi || '';
+   const existingRenk = (selectedSinifSchedule?.ders_programi && selectedSinifSchedule.ders_programi.length > 0 && selectedSinifSchedule.ders_programi[0].renk) ? selectedSinifSchedule.ders_programi[0].renk : 'indigo';
+   setNewScheduleForm({
+     gun: 'Pazartesi',
+     baslangic_saati: '10:00',
+     ders_suresi: '60',
+     ders_adi: '',
+     ogretmen_adi: existingTeacher,
+     renk: existingRenk,
+     derslik_id: ''
+   });
  };
 
  const handleCreateDerslik = async (e) => {
@@ -336,20 +434,29 @@ const Siniflar = () => {
  if (!yeniSinifAdi.trim()) return;
  try {
  const teacherName = scheduleData.ogretmen_adi ? scheduleData.ogretmen_adi.trim() : null;
- const derslikId = scheduleData.derslik_id ? parseInt(scheduleData.derslik_id) : null;
  const katVal = yeniSinifKategori && yeniSinifKategori.trim() ? yeniSinifKategori.trim() : null;
+ const isOzelKat = getKategoriTipi(katVal) === 'Özel';
  const payload = {
    sinif_adi: yeniSinifAdi.trim(),
    kategori: katVal,
    ogretmen_adi: teacherName,
-   derslik_id: derslikId
+   ...(isOzelKat && selectedOgrenciIds.length > 0 ? { ogrenci_ids: selectedOgrenciIds } : {})
  };
 
- if (addSchedule && scheduleData.gun && scheduleData.baslangic_saati && scheduleData.ders_suresi) {
-   payload.gun = scheduleData.gun;
-   payload.baslangic_saati = scheduleData.baslangic_saati;
-   payload.bitis_saati = calculateEndTime(scheduleData.baslangic_saati, scheduleData.ders_suresi);
-   payload.renk = scheduleData.renk;
+ if (addSchedule && createScheduleSlots.length > 0) {
+   const validSlots = createScheduleSlots
+     .filter(sl => sl.gun && sl.baslangic_saati && sl.ders_suresi)
+     .map(sl => ({
+       gun: sl.gun,
+       baslangic_saati: sl.baslangic_saati,
+       bitis_saati: calculateEndTime(sl.baslangic_saati, sl.ders_suresi),
+       ogretmen_adi: teacherName,
+       derslik_id: sl.derslik_id ? parseInt(sl.derslik_id) : null,
+       renk: scheduleData.renk || 'indigo'
+     }));
+   if (validSlots.length > 0) {
+     payload.ders_programi_slots = validSlots;
+   }
  }
 
  if (katVal && !kategorilerList.some(k => k.ad.toLowerCase() === katVal.toLowerCase())) {
@@ -360,19 +467,22 @@ const Siniflar = () => {
    setSiniflarList(prev => [...prev, createdRes.data]);
    setSinifCount(prev => prev + 1);
  }
+ const createdName = yeniSinifAdi.trim();
  setYeniSinifAdi('');
+ setSinifAdiManuallyEdited(false);
  setYeniSinifKategori('');
+ setSelectedOgrenciIds([]);
+ setOgrenciSearch('');
  setAddSchedule(false);
  setScheduleData({
- gun: 'Pazartesi',
- baslangic_saati: '10:00',
- ders_suresi: '60',
  ogretmen_adi: '',
- derslik_id: '',
  renk: 'indigo'
  });
+ setCreateScheduleSlots([
+ { gun: 'Pazartesi', baslangic_saati: '10:00', ders_suresi: '60', derslik_id: '' }
+ ]);
  setShowEkleModal(false);
- showToast(`"${yeniSinifAdi.trim()}" sınıfı ${teacherName ? `(${teacherName} öğretmen ataması ile) ` : ''}başarıyla oluşturuldu!`);
+ showToast(`"${createdName}" ${isOzelKat ? 'özel dersi' : 'sınıfı'} ${teacherName ? `(${teacherName} öğretmen ataması ile) ` : ''}başarıyla oluşturuldu!`);
  fetchKategoriler();
  fetchSiniflarModal(true);
  } catch (err) {
@@ -405,7 +515,7 @@ const Siniflar = () => {
  e.preventDefault();
  if (!selectedSinifSchedule) return;
  try {
- const dpRes = await createDersProgrami({
+ const slotPayload = {
  sinif_id: selectedSinifSchedule.id,
  gun: newScheduleForm.gun,
  baslangic_saati: newScheduleForm.baslangic_saati,
@@ -414,39 +524,64 @@ const Siniflar = () => {
  ogretmen_adi: newScheduleForm.ogretmen_adi,
  renk: newScheduleForm.renk,
  derslik_id: newScheduleForm.derslik_id ? parseInt(newScheduleForm.derslik_id) : null
- });
- const createdSlot = dpRes.data;
- if (createdSlot) {
-   setSelectedSinifSchedule(prev => prev ? {
-     ...prev,
-     ogretmen_adi: prev.ogretmen_adi || createdSlot.ogretmen_adi,
-     derslik_id: prev.derslik_id || createdSlot.derslik_id,
-     ders_programi: [...(prev.ders_programi || []), createdSlot]
-   } : prev);
-   setSiniflarList(prev => prev.map(s => s.id === selectedSinifSchedule.id ? {
-     ...s,
-     ogretmen_adi: s.ogretmen_adi || createdSlot.ogretmen_adi,
-     derslik_id: s.derslik_id || createdSlot.derslik_id,
-     derslik_adi: s.derslik_adi || createdSlot.derslik_adi,
-     ders_programi: [...(s.ders_programi || []), createdSlot]
-   } : s));
+ };
+
+ if (editingSlotId) {
+   const dpRes = await updateDersProgrami(editingSlotId, slotPayload);
+   const updatedSlot = dpRes.data;
+   if (updatedSlot) {
+     setSelectedSinifSchedule(prev => prev ? {
+       ...prev,
+       ders_programi: (prev.ders_programi || []).map(dp => dp.id === editingSlotId ? updatedSlot : dp)
+     } : prev);
+     setSiniflarList(prev => prev.map(s => s.id === selectedSinifSchedule.id ? {
+       ...s,
+       ders_programi: (s.ders_programi || []).map(dp => dp.id === editingSlotId ? updatedSlot : dp)
+     } : s));
+   }
+   setEditingSlotId(null);
+   setNewScheduleForm(prev => ({
+     gun: 'Pazartesi',
+     baslangic_saati: '10:00',
+     ders_suresi: '60',
+     ders_adi: '',
+     ogretmen_adi: prev.ogretmen_adi || '',
+     renk: prev.renk || 'indigo',
+     derslik_id: ''
+   }));
+   showToast('Ders saati ve derslik bilgisi güncellendi.', 'success');
+ } else {
+   const dpRes = await createDersProgrami(slotPayload);
+   const createdSlot = dpRes.data;
+   if (createdSlot) {
+     setSelectedSinifSchedule(prev => prev ? {
+       ...prev,
+       ogretmen_adi: prev.ogretmen_adi || createdSlot.ogretmen_adi,
+       ders_programi: [...(prev.ders_programi || []), createdSlot]
+     } : prev);
+     setSiniflarList(prev => prev.map(s => s.id === selectedSinifSchedule.id ? {
+       ...s,
+       ogretmen_adi: s.ogretmen_adi || createdSlot.ogretmen_adi,
+       ders_programi: [...(s.ders_programi || []), createdSlot]
+     } : s));
+   }
+   setNewScheduleForm(prev => ({
+     gun: 'Pazartesi',
+     baslangic_saati: '10:00',
+     ders_suresi: '60',
+     ders_adi: '',
+     ogretmen_adi: prev.ogretmen_adi || '',
+     renk: prev.renk || 'indigo',
+     derslik_id: ''
+   }));
+   showToast('Ders saati başarıyla eklendi.', 'success');
  }
- setNewScheduleForm(prev => ({
- gun: 'Pazartesi',
- baslangic_saati: '10:00',
- ders_suresi: '60',
- ders_adi: '',
- ogretmen_adi: prev.ogretmen_adi || '',
- renk: 'indigo',
- derslik_id: prev.derslik_id || ''
- }));
- showToast('Ders saati başarıyla eklendi.', 'success');
  } catch (err) {
  if (err.response?.status === 400) {
    showToast(err.response.data.detail || 'Çakışma veya geçersiz saat.', 'error');
  } else {
-   console.error('Ders saati atanamadı:', err);
-   showToast('Ders saati atanamadı.', 'error');
+   console.error('Ders saati kaydedilemedi:', err);
+   showToast('Ders saati kaydedilemedi.', 'error');
  }
  }
  };
@@ -458,6 +593,9 @@ const Siniflar = () => {
  type: 'danger',
  confirmText: 'Ders Saatini Sil',
  onConfirm: async () => {
+ if (editingSlotId === slotId) {
+   setEditingSlotId(null);
+ }
  setSelectedSinifSchedule(prev => prev ? {
    ...prev,
    ders_programi: (prev.ders_programi || []).filter(dp => dp.id !== slotId)
@@ -505,12 +643,68 @@ const Siniflar = () => {
    ? siniflarList.filter(s => (s.kategori || '').toLowerCase() === selectedKategori.toLowerCase())
    : [];
 
+ const getSinifDerslikLabels = (s) => {
+   const slotRooms = (s.ders_programi || [])
+     .map(dp => {
+       const roomName = dp.derslik_adi || (dp.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(dp.derslik_id))?.ad : null);
+       return roomName ? { gun: dp.gun, ad: roomName } : null;
+     })
+     .filter(Boolean);
+
+   if (slotRooms.length > 0) {
+     const uniqueRoomNames = Array.from(new Set(slotRooms.map(r => r.ad)));
+     if (uniqueRoomNames.length > 1) {
+       return Array.from(new Set(slotRooms.map(r => `${r.gun}: ${r.ad}`)));
+     }
+     return uniqueRoomNames;
+   }
+
+   const fallbackDerslikName = s.derslik_adi || (s.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(s.derslik_id))?.ad : null);
+   return fallbackDerslikName ? [fallbackDerslikName] : [];
+ };
+
  const openYeniSinifModal = () => {
    const defaultKat = (selectedKategori && selectedKategori !== '__TUMU__' && selectedKategori !== '__KATEGORISIZ__')
      ? selectedKategori
      : '';
    setYeniSinifKategori(defaultKat);
+   setYeniSinifAdi('');
+   setSinifAdiManuallyEdited(false);
+   setSelectedOgrenciIds([]);
+   setOgrenciSearch('');
+   setAddSchedule(false);
+   setCreateScheduleSlots([
+     { gun: 'Pazartesi', baslangic_saati: '10:00', ders_suresi: '60', derslik_id: '' }
+   ]);
    setShowEkleModal(true);
+ };
+
+ const isSelectedYeniKatOzel = getKategoriTipi(yeniSinifKategori) === 'Özel';
+
+ const handleToggleOzelOgrenci = (ogrenci) => {
+   const nextIds = selectedOgrenciIds.includes(ogrenci.id)
+     ? selectedOgrenciIds.filter(id => id !== ogrenci.id)
+     : [...selectedOgrenciIds, ogrenci.id];
+   setSelectedOgrenciIds(nextIds);
+   if (!sinifAdiManuallyEdited) {
+     const names = nextIds
+       .map(id => ogrencilerList.find(o => o.id === id))
+       .filter(Boolean)
+       .map(o => `${o.isim} ${o.soyisim}`.trim());
+     setYeniSinifAdi(formatOzelDersLabel(names, yeniSinifKategori, ''));
+   }
+ };
+
+ const handleYeniSinifKategoriChange = (val) => {
+   setYeniSinifKategori(val);
+   const isNowOzel = getKategoriTipi(val) === 'Özel';
+   if (isNowOzel && !sinifAdiManuallyEdited && selectedOgrenciIds.length > 0) {
+     const names = selectedOgrenciIds
+       .map(id => ogrencilerList.find(o => o.id === id))
+       .filter(Boolean)
+       .map(o => `${o.isim} ${o.soyisim}`.trim());
+     setYeniSinifAdi(formatOzelDersLabel(names, val, ''));
+   }
  };
 
  return (
@@ -577,25 +771,45 @@ const Siniflar = () => {
        {allKategoriNames.map((katName) => {
          const katSiniflar = siniflarList.filter(s => (s.kategori || '').toLowerCase() === katName.toLowerCase());
          const katOgrenciSayisi = katSiniflar.reduce((acc, s) => acc + (s.ogrenci_sayisi || 0), 0);
+         const isOzel = getKategoriTipi(katName) === 'Özel';
          return (
            <div
              key={katName}
              onClick={() => setSelectedKategori(katName)}
-             className="neo-card p-6 rounded-2xl border border-slate-200/70 dark:border-slate-700/60 hover:border-indigo-500 dark:hover:border-indigo-500 hover:scale-[1.01] transition cursor-pointer group flex flex-col justify-between gap-4"
+             className={`neo-card p-6 rounded-2xl border hover:scale-[1.01] transition cursor-pointer group flex flex-col justify-between gap-4 ${
+               isOzel
+                 ? 'border-purple-400/40 dark:border-purple-500/40 hover:border-purple-500'
+                 : 'border-slate-200/70 dark:border-slate-700/60 hover:border-indigo-500 dark:hover:border-indigo-500'
+             }`}
            >
              <div className="flex items-start justify-between gap-3">
                <div>
-                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-500">DAL / KATEGORİ</span>
-                 <h3 className="text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1 group-hover:text-indigo-500 transition">
+                 <div className="flex items-center gap-2 flex-wrap">
+                   <span className={`text-[10px] font-extrabold uppercase tracking-wider ${isOzel ? 'text-purple-500' : 'text-indigo-500'}`}>
+                     DAL / KATEGORİ
+                   </span>
+                   <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                     isOzel
+                       ? 'bg-purple-600 text-white shadow-sm'
+                       : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                   }`}>
+                     {isOzel ? 'Özel Ders' : 'Grup Dersi'}
+                   </span>
+                 </div>
+                 <h3 className={`text-xl font-extrabold text-slate-800 dark:text-slate-100 mt-1 transition ${
+                   isOzel ? 'group-hover:text-purple-500' : 'group-hover:text-indigo-500'
+                 }`}>
                    {katName}
                  </h3>
                </div>
-               <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                 <FolderKanban className="w-5 h-5" />
+               <div className={`w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 shadow-sm ${
+                 isOzel ? 'bg-purple-600' : 'bg-indigo-600'
+               }`}>
+                 {isOzel ? <User className="w-5 h-5" /> : <FolderKanban className="w-5 h-5" />}
                </div>
              </div>
              <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs font-bold">
-               <span className="text-slate-600 dark:text-slate-300">{katSiniflar.length} Sınıf / Branş</span>
+               <span className="text-slate-600 dark:text-slate-300">{katSiniflar.length} {isOzel ? 'Özel Ders' : 'Sınıf / Branş'}</span>
                <span className="text-[#2eb82e]">{katOgrenciSayisi} Kayıtlı Öğrenci →</span>
              </div>
            </div>
@@ -674,20 +888,30 @@ const Siniflar = () => {
          <span>Dallara Dön</span>
        </button>
        <div className="h-4 w-[1px] bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
-       {allKategoriNames.map((katName) => (
+       {allKategoriNames.map((katName) => {
+         const isOzel = getKategoriTipi(katName) === 'Özel';
+         return (
          <button
            key={katName}
            type="button"
            onClick={() => setSelectedKategori(katName)}
-           className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer ${
+           className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer inline-flex items-center gap-1.5 ${
              selectedKategori === katName
-               ? 'bg-indigo-600 text-white shadow-sm'
+               ? (isOzel ? 'bg-purple-600 text-white shadow-sm' : 'bg-indigo-600 text-white shadow-sm')
                : 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
            }`}
          >
-           {katName} ({siniflarList.filter(s => (s.kategori || '').toLowerCase() === katName.toLowerCase()).length})
+           <span>{katName} ({siniflarList.filter(s => (s.kategori || '').toLowerCase() === katName.toLowerCase()).length})</span>
+           {isOzel && (
+             <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
+               selectedKategori === katName ? 'bg-white/20 text-white' : 'bg-purple-500/15 text-purple-600 dark:text-purple-300'
+             }`}>
+               Özel
+             </span>
+           )}
          </button>
-       ))}
+         );
+       })}
        {kategorisizSiniflar.length > 0 && (
          <button
            type="button"
@@ -743,17 +967,28 @@ const Siniflar = () => {
    s.ogretmen_adi,
    ...(s.ders_programi || []).map(dp => dp.ogretmen_adi)
  ].filter(Boolean)));
- const fallbackDerslikName = s.derslik_adi || (s.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(s.derslik_id))?.ad : null);
- const uniqueDerslikler = Array.from(new Set([
-   fallbackDerslikName,
-   ...(s.ders_programi || []).map(dp => dp.derslik_adi || (dp.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(dp.derslik_id))?.ad : null))
- ].filter(Boolean)));
+ const uniqueDerslikler = getSinifDerslikLabels(s);
  return (
  <tr key={s.id} className="hover: dark:hover: transition">
  <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100">
- <span className="-transparent px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
- {s.sinif_adi}
- </span>
+ {(() => {
+   const isOzel = s.ders_tipi === 'Özel' || getKategoriTipi(s.kategori) === 'Özel';
+   const displayTitle = isOzel && s.gorunen_ad ? s.gorunen_ad : s.sinif_adi;
+   return (
+     <div className="flex flex-wrap items-center gap-1.5">
+       <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-block text-white border-transparent shadow-sm transition-colors ${
+         isOzel ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0284c7] hover:bg-[#026aa3]'
+       }`}>
+         {displayTitle}
+       </span>
+       {isOzel && (
+         <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-300">
+           Özel
+         </span>
+       )}
+     </div>
+   );
+ })()}
  </td>
  <td className="py-3.5 px-4">
  <button
@@ -859,17 +1094,28 @@ const Siniflar = () => {
     s.ogretmen_adi,
     ...(s.ders_programi || []).map(dp => dp.ogretmen_adi)
   ].filter(Boolean)));
-  const fallbackDerslikName = s.derslik_adi || (s.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(s.derslik_id))?.ad : null);
-  const uniqueDerslikler = Array.from(new Set([
-    fallbackDerslikName,
-    ...(s.ders_programi || []).map(dp => dp.derslik_adi || (dp.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(dp.derslik_id))?.ad : null))
-  ].filter(Boolean)));
+  const uniqueDerslikler = getSinifDerslikLabels(s);
   return (
   <div key={s.id} className="neo-card p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3 bg-white dark:bg-[#15181e] shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-1.5 border-b pb-2 border-slate-100 dark:border-slate-800/60">
-        <span className="-transparent px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
-        {s.sinif_adi}
-        </span>
+        {(() => {
+          const isOzel = s.ders_tipi === 'Özel' || getKategoriTipi(s.kategori) === 'Özel';
+          const displayTitle = isOzel && s.gorunen_ad ? s.gorunen_ad : s.sinif_adi;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-block text-white border-transparent shadow-sm transition-colors ${
+                isOzel ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0284c7] hover:bg-[#026aa3]'
+              }`}>
+                {displayTitle}
+              </span>
+              {isOzel && (
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-300">
+                  Özel
+                </span>
+              )}
+            </div>
+          );
+        })()}
         <button
           type="button"
           onClick={() => setEditingSinifKategori({ id: s.id, sinif_adi: s.sinif_adi, kategori: s.kategori || '' })}
@@ -949,38 +1195,93 @@ const Siniflar = () => {
               <button onClick={() => setShowKategoriModal(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
             </div>
 
-            <form onSubmit={handleCreateKategori} className="flex gap-2 items-end pb-4 border-b border-slate-100 dark:border-slate-700/50">
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Yeni Dal / Kategori Adı</label>
-                <input
-                  required
-                  type="text"
-                  value={yeniKategoriAdi}
-                  onChange={e => setYeniKategoriAdi(e.target.value)}
-                  className="neo-input w-full px-3.5 py-2 rounded-full text-sm"
-                  placeholder="Örn: Dans, Müzik, Tiyatro, Resim"
-                />
+            <form onSubmit={handleCreateKategori} className="space-y-3 pb-4 border-b border-slate-100 dark:border-slate-700/50">
+              <div className="flex gap-2 items-end">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Yeni Dal / Kategori Adı</label>
+                  <input
+                    required
+                    type="text"
+                    value={yeniKategoriAdi}
+                    onChange={e => setYeniKategoriAdi(e.target.value)}
+                    className="neo-input w-full px-3.5 py-2 rounded-full text-sm"
+                    placeholder="Örn: Dans, Piyano, Keman, Tiyatro"
+                  />
+                </div>
+                <button type="submit" className="px-4 py-2 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white font-bold text-sm rounded-full transition cursor-pointer">
+                  Ekle
+                </button>
               </div>
-              <button type="submit" className="px-4 py-2 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white font-bold text-sm rounded-full transition cursor-pointer">
-                Ekle
-              </button>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Ders Tipi</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setYeniKategoriTipi('Grup')}
+                    className={`px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      yeniKategoriTipi === 'Grup'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'neo-input text-slate-600 dark:text-slate-300 hover:text-indigo-500'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Grup Dersi</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setYeniKategoriTipi('Özel')}
+                    className={`px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      yeniKategoriTipi === 'Özel'
+                        ? 'bg-purple-600 text-white shadow-sm'
+                        : 'neo-input text-slate-600 dark:text-slate-300 hover:text-purple-500'
+                    }`}
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>Özel Ders</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Özel ders kategorilerinde dersler yoklamada <strong>(Öğrenci İsimleri) (Dal Adı) Özel Ders</strong> şeklinde görünür.
+                </p>
+              </div>
             </form>
 
             <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
               {kategorilerList.length === 0 ? (
                 <p className="text-sm text-slate-500 text-center py-4">Henüz tanımlı bir dal / kategori bulunmuyor.</p>
               ) : (
-                kategorilerList.map(k => (
-                  <div key={k.id} className="flex justify-between items-center p-3 neo-input rounded-full">
-                    <div className="flex items-center gap-2">
-                      <FolderKanban className="w-4 h-4 text-indigo-500" />
-                      <strong className="text-slate-800 dark:text-slate-100 text-sm">{k.ad}</strong>
+                kategorilerList.map(k => {
+                  const isOzel = k.ders_tipi === 'Özel';
+                  return (
+                    <div key={k.id} className="flex justify-between items-center gap-2 p-3 neo-input rounded-full">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isOzel ? (
+                          <User className="w-4 h-4 text-purple-500 shrink-0" />
+                        ) : (
+                          <FolderKanban className="w-4 h-4 text-indigo-500 shrink-0" />
+                        )}
+                        <strong className="text-slate-800 dark:text-slate-100 text-sm truncate">{k.ad}</strong>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleKategoriTipi(k)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            isOzel
+                              ? 'bg-purple-600 hover:bg-purple-700 text-white'
+                              : 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-300'
+                          }`}
+                          title="Ders tipini Grup / Özel olarak değiştirmek için tıklayın"
+                        >
+                          {isOzel ? 'Özel Ders' : 'Grup Dersi'}
+                        </button>
+                        <button onClick={() => handleDeleteKategori(k.id, k.ad)} className="text-red-500 hover:text-red-700 p-1 cursor-pointer" title="Kategoriyi Sil">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <button onClick={() => handleDeleteKategori(k.id, k.ad)} className="text-red-500 hover:text-red-700 p-1 cursor-pointer" title="Kategoriyi Sil">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
             <div className="flex justify-end pt-2 border-t border-slate-200 dark:border-slate-700/50">
@@ -1074,11 +1375,15 @@ const Siniflar = () => {
       {/* ================= MODAL: Yeni Sınıf Ekle Sub-Modal ================= */}
       {showEkleModal && (
         <div className="fixed inset-0 backdrop-blur-md z-[60] flex items-center justify-center p-4">
-          <div className="neo-card max-w-md w-full p-6 rounded-2xl space-y-4">
+          <div className="neo-card max-w-md w-full max-h-[90vh] overflow-y-auto p-6 rounded-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700/50 pb-4 mb-2">
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                <Plus className="w-5 h-5 text-[#2eb82e]" />
-                <span>Yeni Sınıf / Branş Oluştur</span>
+                {isSelectedYeniKatOzel ? (
+                  <User className="w-5 h-5 text-purple-500" />
+                ) : (
+                  <Plus className="w-5 h-5 text-[#2eb82e]" />
+                )}
+                <span>{isSelectedYeniKatOzel ? 'Yeni Özel Ders Oluştur' : 'Yeni Sınıf / Branş Oluştur'}</span>
               </h3>
               <button onClick={() => setShowEkleModal(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
             </div>
@@ -1088,24 +1393,113 @@ const Siniflar = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Dal / Kategori</label>
                 <SearchableSelect
                   value={yeniSinifKategori}
-                  onChange={(val) => setYeniSinifKategori(val)}
+                  onChange={handleYeniSinifKategoriChange}
                   options={[
                     { value: '', label: '-- Kategorisiz / Genel --' },
-                    ...allKategoriNames.map(k => ({ value: k, label: k }))
+                    ...allKategoriNames.map(k => ({
+                      value: k,
+                      label: getKategoriTipi(k) === 'Özel' ? `${k} (Özel Ders)` : `${k} (Grup)`
+                    }))
                   ]}
                   placeholder="-- Dal / Kategori Seçin (Örn: Dans, Müzik) --"
                   searchPlaceholder="Dal / Kategori ara..."
                 />
               </div>
 
+              {isSelectedYeniKatOzel && (
+                <div className="p-3.5 rounded-2xl border border-purple-500/30 bg-purple-500/5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-purple-600 dark:text-purple-300 flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Özel Ders Öğrencileri (Opsiyonel)</span>
+                    </label>
+                    <span className="text-[10px] font-bold text-purple-500">
+                      {selectedOgrenciIds.length} seçili
+                    </span>
+                  </div>
+
+                  {selectedOgrenciIds.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedOgrenciIds.map(id => {
+                        const ogr = ogrencilerList.find(o => o.id === id);
+                        if (!ogr) return null;
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-600 text-white"
+                          >
+                            <span>{ogr.isim} {ogr.soyisim}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOzelOgrenci(ogr)}
+                              className="hover:text-purple-200 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={ogrenciSearch}
+                      onChange={e => setOgrenciSearch(e.target.value)}
+                      placeholder="Öğrenci ara (birden fazla seçebilirsiniz)..."
+                      className="neo-input w-full pl-8 pr-3 py-1.5 rounded-full text-xs"
+                    />
+                  </div>
+
+                  <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                    {ogrencilerList
+                      .filter(o => `${o.isim} ${o.soyisim}`.toLowerCase().includes(ogrenciSearch.trim().toLowerCase()))
+                      .slice(0, 30)
+                      .map(o => {
+                        const isChecked = selectedOgrenciIds.includes(o.id);
+                        return (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => handleToggleOzelOgrenci(o)}
+                            className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                              isChecked
+                                ? 'bg-purple-600/15 text-purple-700 dark:text-purple-200 border border-purple-500/40'
+                                : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <span>{o.isim} {o.soyisim}</span>
+                            <span className={`w-4 h-4 rounded-full flex items-center justify-center ${
+                              isChecked ? 'bg-purple-600 text-white' : 'border border-slate-300 dark:border-slate-600'
+                            }`}>
+                              {isChecked && <Check className="w-3 h-3" strokeWidth={3} />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Özel dersler birebir olmak zorunda değildir, birden fazla öğrenci seçebilirsiniz. Öğrenciyi daha sonra da ekleyebilirsiniz.
+                  </p>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Sınıf / Branş Adı *</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isSelectedYeniKatOzel ? 'Özel Ders / Sınıf Adı *' : 'Sınıf / Branş Adı *'}
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="Örn: Piyano 101, Dans A Grubu"
+                  placeholder={isSelectedYeniKatOzel ? 'Öğrenci seçince otomatik dolar veya elle yazın' : 'Örn: Piyano 101, Dans A Grubu'}
                   value={yeniSinifAdi}
-                  onChange={(e) => setYeniSinifAdi(e.target.value)}
+                  onChange={(e) => {
+                    setYeniSinifAdi(e.target.value);
+                    setSinifAdiManuallyEdited(e.target.value.trim().length > 0);
+                  }}
                   className="neo-input w-full px-4 py-2.5 rounded-full text-sm"
                 />
               </div>
@@ -1123,26 +1517,13 @@ const Siniflar = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Sınıfa Atanacak Derslik
-                </label>
-                <SearchableSelect
-                  value={scheduleData.derslik_id}
-                  onChange={(val) => setScheduleData({ ...scheduleData, derslik_id: val })}
-                  options={dersliklerList.map(d => ({ value: d.id, label: d.ad }))}
-                  placeholder="-- Derslik Seçin (Opsiyonel) --"
-                  searchPlaceholder="Derslik ara..."
-                />
-              </div>
-
               {/* İsteğe bağlı Ders Programı Atama Checkbox */}
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
                 <div 
                     onClick={() => setAddSchedule(!addSchedule)}
                     className="flex items-center justify-between p-3 neo-input rounded-full cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30"
                   >
-                    <span className="text-xs font-bold text-sky-600">Ders Programına Gün & Saat Atansın mı?</span>
+                    <span className="text-xs font-bold text-sky-600">Ders Programına Gün, Saat & Derslik Atansın mı?</span>
                     <div className={`relative inline-flex h-5 w-9 items-center rounded-full duration-300 ${addSchedule ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.4)]' : 'bg-slate-300 dark:bg-slate-700'}`}>
                       <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-300 ${addSchedule ? 'translate-x-4.5' : 'translate-x-1'}`} />
                     </div>
@@ -1151,42 +1532,85 @@ const Siniflar = () => {
 
               {addSchedule && (
                 <div className="space-y-3 p-3 neo-input !rounded-2xl border border-sky-500/30 text-xs">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Gün Seçiniz</label>
-                    <SearchableSelect
-                      value={scheduleData.gun}
-                      onChange={(val) => setScheduleData({ ...scheduleData, gun: val })}
-                      options={GUNLER.map(g => ({ value: g, label: g }))}
-                      placeholder="-- Gün Seçiniz --"
-                      searchPlaceholder="Gün ara..."
-                    />
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sky-600">Ders Saatleri & Derslikler</span>
+                    <button
+                      type="button"
+                      onClick={() => setCreateScheduleSlots(prev => [...prev, { gun: 'Çarşamba', baslangic_saati: '10:00', ders_suresi: '60', derslik_id: '' }])}
+                      className="px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Gün / Saat Ekle</span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Başlangıç Saati</label>
-                      <TimePicker 
-                          value={scheduleData.baslangic_saati}
-                          onChange={(val) => setScheduleData({ ...scheduleData, baslangic_saati: val })}
+                  {createScheduleSlots.map((slot, idx) => (
+                    <div key={idx} className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50/50 dark:bg-slate-800/30 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                          {idx + 1}. Ders Saati
+                        </span>
+                        {createScheduleSlots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setCreateScheduleSlots(prev => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-500 hover:text-rose-700 p-1 rounded cursor-pointer"
+                            title="Bu ders saatini kaldır"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Gün Seçiniz</label>
+                        <SearchableSelect
+                          value={slot.gun}
+                          onChange={(val) => setCreateScheduleSlots(prev => prev.map((item, i) => i === idx ? { ...item, gun: val } : item))}
+                          options={GUNLER.map(g => ({ value: g, label: g }))}
+                          placeholder="-- Gün Seçiniz --"
+                          searchPlaceholder="Gün ara..."
                         />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Başlangıç Saati</label>
+                          <TimePicker 
+                              value={slot.baslangic_saati}
+                              onChange={(val) => setCreateScheduleSlots(prev => prev.map((item, i) => i === idx ? { ...item, baslangic_saati: val } : item))}
+                            />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Ders Süresi (dk)</label>
+                          <select
+                            value={slot.ders_suresi}
+                            onChange={(e) => setCreateScheduleSlots(prev => prev.map((item, i) => i === idx ? { ...item, ders_suresi: e.target.value } : item))}
+                            className="neo-input w-full px-3 py-2 rounded-full text-sm outline-none"
+                          >
+                            <option value="30">30 Dakika</option>
+                            <option value="40">40 Dakika</option>
+                            <option value="45">45 Dakika</option>
+                            <option value="50">50 Dakika</option>
+                            <option value="60">60 Dakika</option>
+                            <option value="90">90 Dakika</option>
+                            <option value="120">120 Dakika</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Bu Ders Saatinin Dersliği</label>
+                        <SearchableSelect
+                          value={slot.derslik_id}
+                          onChange={(val) => setCreateScheduleSlots(prev => prev.map((item, i) => i === idx ? { ...item, derslik_id: val } : item))}
+                          options={dersliklerList.map(d => ({ value: d.id, label: d.ad }))}
+                          placeholder="-- Derslik Seçin (Opsiyonel) --"
+                          searchPlaceholder="Derslik ara..."
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Ders Süresi (dk)</label>
-                      <select
-                        value={scheduleData.ders_suresi}
-                        onChange={(e) => setScheduleData({ ...scheduleData, ders_suresi: e.target.value })}
-                        className="neo-input w-full px-3 py-2 rounded-full text-sm outline-none"
-                      >
-                        <option value="30">30 Dakika</option>
-                        <option value="40">40 Dakika</option>
-                        <option value="45">45 Dakika</option>
-                        <option value="50">50 Dakika</option>
-                        <option value="60">60 Dakika</option>
-                        <option value="90">90 Dakika</option>
-                        <option value="120">120 Dakika</option>
-                      </select>
-                    </div>
-                  </div>
+                  ))}
 
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-2">Kart Rengi</label>
@@ -1236,13 +1660,13 @@ const Siniflar = () => {
       {/* ================= MODAL: Sınıf Ders Saati Ata & Yönet ================= */}
       {selectedSinifSchedule && (
         <div className="fixed inset-0 backdrop-blur-md z-[70] flex items-center justify-center p-4">
-          <div className="neo-card max-w-lg w-full p-6 rounded-2xl space-y-5">
+          <div className="neo-card max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 rounded-2xl space-y-5">
             <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700/50 pb-4 mb-2">
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
                 <Clock className="w-5 h-5 text-sky-500" />
-                <span>"{selectedSinifSchedule.sinif_adi}" İçin Ders Saati Ata</span>
+                <span>"{selectedSinifSchedule.sinif_adi}" İçin Ders Saati & Derslik Ata</span>
               </h3>
-              <button onClick={() => setSelectedSinifSchedule(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
+              <button onClick={() => { setSelectedSinifSchedule(null); setEditingSlotId(null); }} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
             </div>
 
             {/* Mevcut Ders Saatleri */}
@@ -1251,31 +1675,70 @@ const Siniflar = () => {
               {!selectedSinifSchedule.ders_programi || selectedSinifSchedule.ders_programi.length === 0 ? (
                 <p className="text-xs text-slate-400 dark:text-slate-500 italic py-2">Bu sınıfa henüz bir ders günü/saati atanmadı.</p>
               ) : (
-                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                  {selectedSinifSchedule.ders_programi.map(dp => (
-                    <div key={dp.id} className="flex justify-between items-center p-2.5 neo-input rounded-full text-xs">
-                      <div>
+                <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                  {selectedSinifSchedule.ders_programi.map(dp => {
+                    const isEditingThis = editingSlotId === dp.id;
+                    const slotRoomName = dp.derslik_adi || (dp.derslik_id ? dersliklerList.find(d => Number(d.id) === Number(dp.derslik_id))?.ad : null);
+                    return (
+                    <div
+                      key={dp.id}
+                      className={`flex justify-between items-center gap-2 p-2.5 neo-input rounded-2xl text-xs transition ${
+                        isEditingThis ? 'ring-2 ring-sky-500' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <strong className="text-sky-600 font-extrabold">{dp.gun}</strong>
-                        <span className="text-slate-700 dark:text-slate-300 ml-2">{dp.baslangic_saati} - {dp.bitis_saati}</span>
-                        {dp.ogretmen_adi && <span className="text-slate-500 dark:text-slate-400 ml-2">({dp.ogretmen_adi})</span>}
-                        {dp.derslik_adi && <span className="text-emerald-600 font-semibold ml-2">[{dp.derslik_adi}]</span>}
+                        <span className="text-slate-700 dark:text-slate-300">{dp.baslangic_saati} - {dp.bitis_saati}</span>
+                        {dp.ogretmen_adi && <span className="text-slate-500 dark:text-slate-400">({dp.ogretmen_adi})</span>}
+                        {slotRoomName ? (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                            {slotRoomName}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Derslik yok</span>
+                        )}
                       </div>
-                      <button
-                        onClick={() => handleDeleteScheduleSlot(dp.id)}
-                        className="text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-200 p-1 rounded transition cursor-pointer"
-                        title="Sil"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditScheduleSlot(dp)}
+                          className="text-sky-500 hover:text-sky-700 dark:hover:text-sky-300 p-1 rounded transition cursor-pointer"
+                          title="Ders saatini / dersliğini düzenle"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteScheduleSlot(dp.id)}
+                          className="text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-200 p-1 rounded transition cursor-pointer"
+                          title="Sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {/* Yeni Ders Saati Ekleme Formu */}
+            {/* Yeni Ders Saati Ekleme / Düzenleme Formu */}
             <form onSubmit={handleAddScheduleSlot} className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-700">
-              <h4 className="text-xs font-bold text-sky-600 uppercase tracking-wider">+ Yeni Ders Saati Ekle</h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-sky-600 uppercase tracking-wider">
+                  {editingSlotId ? 'Seçili Ders Saatini Düzenle' : '+ Yeni Ders Saati & Derslik Ekle'}
+                </h4>
+                {editingSlotId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditScheduleSlot}
+                    className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    Düzenlemeyi İptal Et
+                  </button>
+                )}
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Gün</label>
@@ -1314,12 +1777,12 @@ const Siniflar = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Derslik (Opsiyonel)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bu Ders Saatinin Dersliği</label>
                 <SearchableSelect
                   value={newScheduleForm.derslik_id}
                   onChange={(val) => setNewScheduleForm({ ...newScheduleForm, derslik_id: val })}
                   options={dersliklerList.map(d => ({ value: d.id, label: d.ad }))}
-                  placeholder="-- Derslik Seçin --"
+                  placeholder="-- Derslik Seçin (Opsiyonel) --"
                   searchPlaceholder="Derslik ara..."
                 />
               </div>
@@ -1359,7 +1822,7 @@ const Siniflar = () => {
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setSelectedSinifSchedule(null)}
+                  onClick={() => { setSelectedSinifSchedule(null); setEditingSlotId(null); }}
                   className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-full cursor-pointer"
                 >
                   Kapat
@@ -1368,7 +1831,7 @@ const Siniflar = () => {
                   type="submit"
                   className="px-4 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-full shadow-md cursor-pointer"
                 >
-                  Saat Ekle
+                  {editingSlotId ? 'Değişiklikleri Kaydet' : 'Saat Ekle'}
                 </button>
               </div>
             </form>

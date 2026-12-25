@@ -6,10 +6,16 @@ from datetime import datetime
 # ==================== SINIF SCHEMAS ====================
 class SinifKategoriCreate(BaseModel):
     ad: str
+    ders_tipi: Optional[str] = "Grup"
+
+class SinifKategoriUpdate(BaseModel):
+    ad: Optional[str] = None
+    ders_tipi: Optional[str] = None
 
 class SinifKategoriResponse(BaseModel):
     id: int
     ad: str
+    ders_tipi: Optional[str] = "Grup"
     akademi_adi: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -21,6 +27,15 @@ class SinifBase(BaseModel):
     derslik_id: Optional[int] = None
     kapasite: int = 20
 
+class DersProgramiSlotCreate(BaseModel):
+    gun: str
+    baslangic_saati: str
+    bitis_saati: str
+    ders_adi: Optional[str] = None
+    ogretmen_adi: Optional[str] = None
+    derslik_id: Optional[int] = None
+    renk: Optional[str] = "indigo"
+
 class SinifCreate(SinifBase):
     gun: Optional[str] = None
     baslangic_saati: Optional[str] = None
@@ -28,6 +43,8 @@ class SinifCreate(SinifBase):
     ders_adi: Optional[str] = None
     ogretmen_adi: Optional[str] = None
     renk: Optional[str] = "indigo"
+    ogrenci_ids: Optional[List[int]] = None
+    ders_programi_slots: Optional[List[DersProgramiSlotCreate]] = None
 
 class SinifUpdate(BaseModel):
     sinif_adi: Optional[str] = None
@@ -41,6 +58,9 @@ class SinifResponse(SinifBase):
     ogrenci_sayisi: Optional[int] = 0
     ders_programi: Optional[List['DersProgramiResponse']] = []
     derslik_adi: Optional[str] = None
+    ders_tipi: Optional[str] = "Grup"
+    ogrenci_isimleri: Optional[List[str]] = []
+    gorunen_ad: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -332,6 +352,10 @@ class DersProgramiResponse(DersProgramiBase):
     id: int
     sinif_adi: Optional[str] = None
     derslik_adi: Optional[str] = None
+    ders_tipi: Optional[str] = "Grup"
+    kategori: Optional[str] = None
+    ogrenci_isimleri: Optional[List[str]] = []
+    gorunen_ad: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -456,6 +480,8 @@ class YoklamaResponse(BaseModel):
     aciklama: Optional[str] = None
     ogrenci_adi: Optional[str] = None
     sinif_adi: Optional[str] = None
+    ders_tipi: Optional[str] = "Grup"
+    kategori: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

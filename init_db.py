@@ -44,6 +44,16 @@ def auto_migrate():
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS kategori VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS ogretmen_adi VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS derslik_id INTEGER;"))
+            try:
+                if engine.dialect.name == "sqlite":
+                    cols_info = [row[1] for row in conn.execute(text("PRAGMA table_info(sinif_kategorileri)")).fetchall()]
+                    if "ders_tipi" not in cols_info:
+                        conn.execute(text("ALTER TABLE sinif_kategorileri ADD COLUMN ders_tipi VARCHAR DEFAULT 'Grup';"))
+                else:
+                    conn.execute(text("ALTER TABLE sinif_kategorileri ADD COLUMN IF NOT EXISTS ders_tipi VARCHAR DEFAULT 'Grup';"))
+                conn.execute(text("UPDATE sinif_kategorileri SET ders_tipi = 'Grup' WHERE ders_tipi IS NULL OR TRIM(ders_tipi) = '';"))
+            except Exception as mig_err:
+                logger.warning(f"sinif_kategorileri ders_tipi migrasyon uyarisi: {mig_err}")
             
             conn.execute(text("ALTER TABLE odemeler ADD COLUMN IF NOT EXISTS odeme_periyodu VARCHAR;"))
             conn.execute(text("ALTER TABLE odemeler ADD COLUMN IF NOT EXISTS taksit_sayisi INTEGER;"))

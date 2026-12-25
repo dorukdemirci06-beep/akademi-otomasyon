@@ -85,10 +85,35 @@ const Yoklama = () => {
  const [yoklamaGecmisi, setYoklamaGecmisi] = useState([]);
  const [loadingGecmis, setLoadingGecmis] = useState(false);
  const [gecmisSinifFilter, setGecmisSinifFilter] = useState('');
+ const [gecmisTipFilter, setGecmisTipFilter] = useState('tumu'); // 'tumu' | 'Grup' | 'Özel'
  const [gecmisSearchTerm, setGecmisSearchTerm] = useState('');
  const [expandedOturumlar, setExpandedOturumlar] = useState({});
  const [expandAll, setExpandAll] = useState(false);
  const historySectionRef = useRef(null);
+
+ const formatOzelDersLabel = (ogrenciIsimleri, kategori, fallbackSinifAdi) => {
+   const uniqueNames = Array.from(new Set((ogrenciIsimleri || []).map(n => (n || '').trim()).filter(Boolean)));
+   if (uniqueNames.length === 0) return fallbackSinifAdi;
+   const isimStr = uniqueNames.join(', ');
+   const katLabel = (kategori || '').trim();
+   if (!katLabel) return `${isimStr} Özel Ders`;
+   const katLower = katLabel.toLowerCase();
+   if (katLower.endsWith('özel ders') || katLower.endsWith('ozel ders')) {
+     return `${isimStr} ${katLabel}`;
+   }
+   if (katLower.endsWith('özel') || katLower.endsWith('ozel')) {
+     return `${isimStr} ${katLabel} Ders`;
+   }
+   return `${isimStr} ${katLabel} Özel Ders`;
+ };
+
+ const getSinifDisplayName = (sinifObj) => {
+   if (!sinifObj) return '';
+   if (sinifObj.ders_tipi === 'Özel') {
+     return sinifObj.gorunen_ad || formatOzelDersLabel(sinifObj.ogrenci_isimleri, sinifObj.kategori, sinifObj.sinif_adi);
+   }
+   return sinifObj.sinif_adi;
+ };
 
  // Ders ekleme / düzenleme modalı state
  const [showAddModal, setShowAddModal] = useState(false);
@@ -153,10 +178,13 @@ const Yoklama = () => {
       } else if (classSchedules.length > 0 && classSchedules[0].ogretmen_adi) {
         defaultTeacher = classSchedules[0].ogretmen_adi;
       }
-      if (selectedSinifObj?.derslik_id) {
-        defaultDerslik = selectedSinifObj.derslik_id;
-      } else if (classSchedules.length > 0 && classSchedules[0].derslik_id) {
-        defaultDerslik = classSchedules[0].derslik_id;
+      if (!defaultDerslik) {
+        const distinctRooms = Array.from(new Set(classSchedules.map(dp => dp.derslik_id).filter(Boolean)));
+        if (distinctRooms.length === 1) {
+          defaultDerslik = distinctRooms[0];
+        } else if (distinctRooms.length === 0 && selectedSinifObj?.derslik_id) {
+          defaultDerslik = selectedSinifObj.derslik_id;
+        }
       }
     }
     setNewDersForm(prev => ({ ...prev, sinif_id: val, ogretmen_adi: defaultTeacher, derslik_id: defaultDerslik }));
@@ -271,6 +299,9 @@ const Yoklama = () => {
 
  setSuccessMessage(`Yoklama durumu "${newDurum}" olarak güncellendi.`);
  await loadYoklamaGecmisi();
+ if (selectedSinifId && selectedDate && Number(selectedSinifId) === Number(oturum.sinif_id)) {
+   loadAttendanceData(selectedSinifId, selectedDate);
+ }
 
  setTimeout(() => setSuccessMessage(''), 3000);
  } catch (err) {
@@ -435,10 +466,11 @@ const Yoklama = () => {
  });
 
  const selectedSinif = siniflar.find(s => s.id.toString() === selectedSinifId.toString());
- const sinifAdi = selectedSinif ? selectedSinif.sinif_adi : 'Sınıf';
+ const sinifAdi = selectedSinif ? getSinifDisplayName(selectedSinif) : 'Sınıf';
  setSuccessMessage(`"${sinifAdi}" için ${selectedDate} tarihli yoklama kaydı başarıyla tamamlandı!`);
 
  fetchInitialData();
+ await loadAttendanceData(selectedSinifId, selectedDate);
  await loadYoklamaGecmisi();
 
  setTimeout(() => {
@@ -498,7 +530,11 @@ const Yoklama = () => {
       ...payload,
       ders_adi: payload.ders_adi || (selectedSinifObj ? selectedSinifObj.sinif_adi : dp.ders_adi),
       sinif_adi: selectedSinifObj ? selectedSinifObj.sinif_adi : dp.sinif_adi,
-      derslik_adi: selectedDerslikObj ? selectedDerslikObj.ad : null
+      derslik_adi: selectedDerslikObj ? selectedDerslikObj.ad : null,
+      ders_tipi: selectedSinifObj ? (selectedSinifObj.ders_tipi || 'Grup') : dp.ders_tipi,
+      kategori: selectedSinifObj ? selectedSinifObj.kategori : dp.kategori,
+      ogrenci_isimleri: selectedSinifObj ? (selectedSinifObj.ogrenci_isimleri || []) : dp.ogrenci_isimleri,
+      gorunen_ad: selectedSinifObj ? (selectedSinifObj.gorunen_ad || selectedSinifObj.sinif_adi) : dp.gorunen_ad
     } : dp));
     showToast('Ders programı başarıyla güncellendi!');
     const res = await updateDersProgrami(targetEditId, payload);
@@ -593,10 +629,15 @@ const Yoklama = () => {
  const datePart = item.tarih ? item.tarih.split('T')[0] : 'Bilinmeyen Tarih';
  const key = `${item.sinif_id}_${datePart}`;
  if (!groups[key]) {
+ const matchingSinif = siniflar.find(s => Number(s.id) === Number(item.sinif_id));
+ const dersTipi = item.ders_tipi || matchingSinif?.ders_tipi || 'Grup';
+ const kategori = item.kategori || matchingSinif?.kategori || null;
  groups[key] = {
  key,
  sinif_id: item.sinif_id,
  sinif_adi: item.sinif_adi || `Sınıf #${item.sinif_id}`,
+ ders_tipi: dersTipi,
+ kategori,
  tarihStr: datePart,
  items: []
  };
@@ -607,6 +648,11 @@ const Yoklama = () => {
  return Object.values(groups).map(g => {
  const geldi = g.items.filter(i => i.durum === 'Geldi').length;
  const gelmedi = g.items.filter(i => i.durum === 'Gelmedi').length;
+ const mazeret = g.items.filter(i => i.durum === 'Mazeretli' || i.durum === 'Mazeret').length;
+ const sessionStudentNames = g.items.map(i => i.ogrenci_adi).filter(Boolean);
+ const displaySinifAdi = g.ders_tipi === 'Özel'
+   ? formatOzelDersLabel(sessionStudentNames, g.kategori, g.sinif_adi)
+   : g.sinif_adi;
  
  let displayDate = g.tarihStr;
  try {
@@ -619,9 +665,11 @@ const Yoklama = () => {
 
  return {
  ...g,
+ displaySinifAdi,
  displayDate,
  geldiCount: geldi,
  gelmediCount: gelmedi,
+ mazeretCount: mazeret,
  totalCount: g.items.length
  };
  });
@@ -630,13 +678,21 @@ const Yoklama = () => {
  const yoklamaOturumlari = getGroupedOturumlar();
 
  const filteredOturumlar = yoklamaOturumlari.filter(oturum => {
+ if (gecmisTipFilter !== 'tumu' && (oturum.ders_tipi || 'Grup') !== gecmisTipFilter) {
+   return false;
+ }
  if (!gecmisSearchTerm.trim()) return true;
  const q = gecmisSearchTerm.toLowerCase().trim();
- const matchesClass = (oturum.sinif_adi || '').toLowerCase().includes(q);
+ const matchesClass = (oturum.displaySinifAdi || '').toLowerCase().includes(q) || (oturum.sinif_adi || '').toLowerCase().includes(q);
+ const matchesKat = (oturum.kategori || '').toLowerCase().includes(q);
  const matchesDate = (oturum.displayDate || '').toLowerCase().includes(q) || (oturum.tarihStr || '').includes(q);
  const matchesStudent = oturum.items.some(i => (i.ogrenci_adi || '').toLowerCase().includes(q));
- return matchesClass || matchesDate || matchesStudent;
+ return matchesClass || matchesKat || matchesDate || matchesStudent;
  });
+
+ const selectedSinifObj = siniflar.find(s => s.id.toString() === selectedSinifId.toString());
+ const isSelectedSinifOzel = selectedSinifObj?.ders_tipi === 'Özel';
+ const selectedSinifDisplayName = selectedSinifObj ? getSinifDisplayName(selectedSinifObj) : '';
 
  const handleTelafiClick = (ders) => {
     setSelectedSinifId(ders.sinif_id.toString());
@@ -741,14 +797,23 @@ const Yoklama = () => {
 
  {/* Filtre ve Tarih Düzenleme BARI */}
  <div className="space-y-4 border-b pb-5">
+ <div className="flex flex-wrap items-center justify-between gap-2">
  <div>
- <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+ <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center flex-wrap gap-2">
  <Users className="w-5 h-5 text-[#2eb82e]" />
  <span>Sınıf Yoklama Listesi</span>
+ {isSelectedSinifOzel && (
+ <span className="text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full bg-purple-600 text-white shadow-sm">
+ Özel Ders
+ </span>
+ )}
  </h2>
  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
- Yoklama tarihini değiştirebilir, öğrencilerin katılımını ve mazeret detaylarını kaydedebilirsiniz.
+ {isSelectedSinifOzel
+   ? `${selectedSinifDisplayName} — Özel derste "Mazeretli / Ertelendi" seçilirse ders hakkından düşülmez.`
+   : 'Yoklama tarihini değiştirebilir, öğrencilerin katılımını ve mazeret detaylarını kaydedebilirsiniz.'}
  </p>
+ </div>
  </div>
 
  {/* Tek Hizada 4 Eşit Sütunlu Kontrol Çubuğu */}
@@ -766,7 +831,7 @@ const Yoklama = () => {
  <div className="flex flex-col gap-1">
  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
  <BookOpen className="w-3.5 h-3.5 text-[#0284c7]" />
- <span>Sınıf Seçimi:</span>
+ <span>Sınıf / Ders Seçimi:</span>
  </label>
  <SearchableSelect
  value={selectedSinifId}
@@ -774,9 +839,14 @@ const Yoklama = () => {
      setSelectedSinifId(val);
      setIsTelafiWarningOpen(false);
  }}
- options={siniflar.map(s => ({ value: s.id, label: `${s.sinif_adi} (${s.ogrenci_sayisi || 0} Öğrenci)` }))}
+ options={siniflar.map(s => ({
+   value: s.id,
+   label: s.ders_tipi === 'Özel'
+     ? `[Özel] ${getSinifDisplayName(s)}`
+     : `${s.sinif_adi} (${s.ogrenci_sayisi || 0} Öğrenci)`
+ }))}
  placeholder="-- Sınıf Seçin --"
- searchPlaceholder="Sınıf ara..."
+ searchPlaceholder="Sınıf veya öğrenci ara..."
  />
  </div>
 
@@ -860,6 +930,7 @@ const Yoklama = () => {
  const status = attendanceState[o.ogrenci_id];
  const note = attendanceNotes[o.ogrenci_id] || '';
  const isGelmedi = status === 'Gelmedi';
+ const isMazeretli = status === 'Mazeretli' || status === 'Mazeret';
 
  return (
  <React.Fragment key={o.ogrenci_id}>
@@ -875,7 +946,7 @@ const Yoklama = () => {
  <div><strong className="text-slate-700 dark:text-slate-300">Baba:</strong> {o.baba_isim || '-'} ({o.baba_telefon || '-'})</div>
  </td>
  <td className="py-4 px-4">
- <div className="flex justify-center items-center gap-3 whitespace-nowrap min-w-max">
+ <div className="flex justify-center items-center gap-2.5 whitespace-nowrap min-w-max">
  {/* Geldi Butonu */}
  <button
  onClick={() => markAttendance(o.ogrenci_id, 'Geldi')}
@@ -894,31 +965,65 @@ const Yoklama = () => {
  onClick={() => markAttendance(o.ogrenci_id, 'Gelmedi')}
  className={`px-4 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${
  status === 'Gelmedi'
- ? 'bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white -sky-900/30 scale-105'
- : ' text-slate-600 dark:text-slate-400 border hover:bg-sky-50 dark:hover:bg-sky-950/60 hover:text-[#0284c7]'
+ ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white scale-105'
+ : ' text-slate-600 dark:text-slate-400 border hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-600'
  }`}
  >
  <XCircle className="w-4 h-4" />
  <span>Gelmedi</span>
  </button>
+
+ {/* Özel Ders için Mazeretli / Ertelendi Butonu (Hak Düşmez) */}
+ {isSelectedSinifOzel && (
+ <button
+ onClick={() => markAttendance(o.ogrenci_id, 'Mazeretli')}
+ className={`px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${
+ isMazeretli
+ ? 'bg-purple-600 hover:bg-purple-700 transition-colors text-white scale-105 shadow-sm'
+ : ' text-slate-600 dark:text-slate-400 border hover:bg-purple-50 dark:hover:bg-purple-950/60 hover:text-purple-600'
+ }`}
+ title="Özel derste mazeretli / ertelendi seçilirse ders hakkı düşülmez"
+ >
+ <AlertCircle className="w-4 h-4" />
+ <span>Mazeretli / Ertelendi</span>
+ </button>
+ )}
  </div>
  </td>
  </tr>
 
- {/* Mazeret / Gelmeme Nedeni Açıklama Alanı (Gelmedi Seçildiğinde Açılır) */}
- {isGelmedi && (
- <tr className="-b bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
+ {/* Mazeret / Gelmeme Nedeni Açıklama Alanı (Gelmedi veya Mazeretli Seçildiğinde Açılır) */}
+ {(isGelmedi || isMazeretli) && (
+ <tr className={`-b text-white border-transparent shadow-sm ${
+   isMazeretli && isSelectedSinifOzel
+     ? 'bg-purple-600'
+     : 'bg-[#0284c7]'
+ }`}>
  <td colSpan="5" className="py-2.5 px-6">
- <div className="flex items-center gap-3">
- <FileText className="w-4 h-4 text-[#0284c7] shrink-0" />
- <span className="text-xs font-bold shrink-0">Mazeret / Gelmeme Nedeni Açıklaması:</span>
+ <div className="flex flex-wrap items-center gap-3">
+ <FileText className="w-4 h-4 text-white shrink-0" />
+ <span className="text-xs font-bold shrink-0">
+ {isMazeretli && isSelectedSinifOzel
+   ? 'Erteleme / Mazeret Notu (Ders Hakkı Düşülmez):'
+   : 'Mazeret / Gelmeme Nedeni Açıklaması:'}
+ </span>
  <input
  type="text"
  value={note}
  onChange={(e) => handleNoteChange(o.ogrenci_id, e.target.value)}
- placeholder="Örn: Sağlık Raporlu, İzinli, Şehir Dışında vb. (Opsiyonel)"
- className="w-full px-3 py-1.5 border-sky-300 dark:border-sky-700/60 rounded-full text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#0284c7] neo-input"
+ placeholder="Örn: Sağlık Raporlu, İzinli, Ders Ertelendi vb. (Opsiyonel)"
+ className="flex-1 min-w-[200px] px-3 py-1.5 border-sky-300 dark:border-sky-700/60 rounded-full text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#0284c7] neo-input"
  />
+ {isMazeretli && isSelectedSinifOzel && (
+ <button
+ type="button"
+ onClick={handleOpenTelafiModal}
+ className="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white text-[11px] font-black flex items-center gap-1 transition cursor-pointer shrink-0"
+ >
+ <CalendarPlus className="w-3.5 h-3.5" />
+ <span>Telafi Planla</span>
+ </button>
+ )}
  </div>
  </td>
  </tr>
@@ -951,6 +1056,28 @@ const Yoklama = () => {
  </div>
 
  <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+ {/* Ders Tipi Filtresi (Tümü / Grup / Özel Ders) */}
+ <div className="inline-flex items-center gap-1 p-1 rounded-full neo-input">
+ {[
+   { key: 'tumu', label: 'Tümü' },
+   { key: 'Grup', label: 'Grup' },
+   { key: 'Özel', label: 'Özel Ders' }
+ ].map(opt => (
+   <button
+     key={opt.key}
+     type="button"
+     onClick={() => setGecmisTipFilter(opt.key)}
+     className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+       gecmisTipFilter === opt.key
+         ? (opt.key === 'Özel' ? 'bg-purple-600 text-white shadow-sm' : 'bg-[#0284c7] text-white shadow-sm')
+         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+     }`}
+   >
+     {opt.label}
+   </button>
+ ))}
+ </div>
+
  {/* Arama Kutusu */}
  <div className="relative flex-1 sm:w-48">
  <input
@@ -967,7 +1094,10 @@ const Yoklama = () => {
  <SearchableSelect
  value={gecmisSinifFilter}
  onChange={(val) => setGecmisSinifFilter(val)}
- options={siniflar.map(s => ({ value: s.id, label: s.sinif_adi }))}
+ options={siniflar.map(s => ({
+   value: s.id,
+   label: s.ders_tipi === 'Özel' ? `[Özel] ${getSinifDisplayName(s)}` : s.sinif_adi
+ }))}
  placeholder="-- Tüm Sınıflar --"
  searchPlaceholder="Sınıf ara..."
  />
@@ -1051,14 +1181,22 @@ const Yoklama = () => {
  >
  <div className="flex flex-wrap items-center gap-3">
  {(() => {
+    const isOzelOturum = oturum.ders_tipi === 'Özel';
     const programDers = dersProgrami.find(p => p.sinif_id === oturum.sinif_id);
-    const sinifRenk = programDers?.renk || 'indigo';
+    const sinifRenk = programDers?.renk || (isOzelOturum ? 'purple' : 'indigo');
     const renkObj = RENK_OPTIONS.find(r => r.value === sinifRenk) || RENK_OPTIONS.find(r => r.value === 'indigo');
     
     return (
-      <div className={`${renkObj.dotClass} text-white px-3 py-1 rounded-full text-xs font-black tracking-tight flex items-center gap-1.5 shrink-0 shadow-md border border-white/20 dark:border-black/20`}>
-        <BookOpen className="w-3.5 h-3.5 text-white/90" />
-        <span>{oturum.sinif_adi}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className={`${renkObj.dotClass} text-white px-3 py-1 rounded-full text-xs font-black tracking-tight flex items-center gap-1.5 shadow-md border border-white/20 dark:border-black/20`}>
+          {isOzelOturum ? <User className="w-3.5 h-3.5 text-white/90 shrink-0" /> : <BookOpen className="w-3.5 h-3.5 text-white/90 shrink-0" />}
+          <span>{oturum.displaySinifAdi}</span>
+        </div>
+        {isOzelOturum && (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-purple-600/15 text-purple-600 dark:text-purple-300 border border-purple-500/30">
+            Özel Ders
+          </span>
+        )}
       </div>
     );
   })()}
@@ -1095,9 +1233,16 @@ const Yoklama = () => {
  </span>
 
  {oturum.gelmediCount > 0 && (
- <span className="px-2.5 py-0.5 rounded-full flex items-center gap-1 bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
+ <span className="px-2.5 py-0.5 rounded-full flex items-center gap-1 bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm">
  <XCircle className="w-3 h-3" />
  <span>{oturum.gelmediCount} Gelmedi</span>
+ </span>
+ )}
+
+ {oturum.mazeretCount > 0 && (
+ <span className="px-2.5 py-0.5 rounded-full flex items-center gap-1 bg-purple-600 hover:bg-purple-700 transition-colors text-white border-transparent shadow-sm">
+ <AlertCircle className="w-3 h-3" />
+ <span>{oturum.mazeretCount} Mazeretli</span>
  </span>
  )}
 
@@ -1111,7 +1256,7 @@ const Yoklama = () => {
  type="button"
  onClick={(e) => {
  e.stopPropagation();
- handleDeleteOturum(oturum.sinif_id, oturum.tarihStr, oturum.sinif_adi);
+ handleDeleteOturum(oturum.sinif_id, oturum.tarihStr, oturum.displaySinifAdi);
  }}
  className="p-1.5 text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/40 rounded-full transition cursor-pointer bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm"
  title="Bu Yoklama Oturumunu Sil"
@@ -1178,14 +1323,14 @@ const Yoklama = () => {
  type="button"
  onClick={() => handleUpdateHistoryStudentStatus(oturum, item, 'Mazeretli')}
  className={`px-2.5 py-1 rounded-full text-[11px] font-black border transition cursor-pointer flex items-center gap-1 ${
- item.durum === 'Mazeretli'
- ? 'bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm '
+ item.durum === 'Mazeretli' || item.durum === 'Mazeret'
+ ? (oturum.ders_tipi === 'Özel' ? 'bg-purple-600 hover:bg-purple-700 transition-colors text-white border-transparent shadow-sm ' : 'bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm ')
  : ' text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
  }`}
- title="Mazeretli Olarak İşle"
+ title={oturum.ders_tipi === 'Özel' ? 'Mazeretli / Ertelendi (Özel derste ders hakkı düşülmez)' : 'Mazeretli Olarak İşle'}
  >
  <AlertCircle className="w-3 h-3" />
- <span>Mazeretli</span>
+ <span>{oturum.ders_tipi === 'Özel' ? 'Mazeretli (Hak Düşmez)' : 'Mazeretli'}</span>
  </button>
  </div>
  </td>
@@ -1240,7 +1385,10 @@ const Yoklama = () => {
  <SearchableSelect
   value={newDersForm.sinif_id}
   onChange={handleSinifChangeForNewDers}
- options={siniflar.map(s => ({ value: s.id, label: s.sinif_adi }))}
+ options={siniflar.map(s => ({
+   value: s.id,
+   label: s.ders_tipi === 'Özel' ? `[Özel] ${getSinifDisplayName(s)}` : s.sinif_adi
+ }))}
  placeholder="-- Sınıf Seçin --"
  searchPlaceholder="Sınıf ara..."
  />
@@ -1306,7 +1454,7 @@ const Yoklama = () => {
  </div>
 
  <div>
- <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Derslik (Opsiyonel)</label>
+ <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Bu Ders Saatinin Dersliği (Opsiyonel)</label>
  <SearchableSelect
  value={newDersForm.derslik_id || ''}
  onChange={(val) => setNewDersForm(prev => ({ ...prev, derslik_id: val }))}
@@ -1382,7 +1530,12 @@ const Yoklama = () => {
  <SearchableSelect
  value={telafiForm.sinif_id}
  onChange={(val) => setTelafiForm({ ...telafiForm, sinif_id: val })}
- options={siniflar.map(s => ({ value: s.id, label: `${s.sinif_adi} (${s.ogrenci_sayisi || 0} Öğrenci)` }))}
+ options={siniflar.map(s => ({
+   value: s.id,
+   label: s.ders_tipi === 'Özel'
+     ? `[Özel] ${getSinifDisplayName(s)}`
+     : `${s.sinif_adi} (${s.ogrenci_sayisi || 0} Öğrenci)`
+ }))}
  placeholder="-- Sınıf Seçin --"
  searchPlaceholder="Sınıf ara..."
  />

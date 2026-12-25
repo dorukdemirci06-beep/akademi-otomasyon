@@ -243,11 +243,11 @@ def backup_all_to_sheets(raise_on_error: bool = False):
 
             # 2A. DALLAR & KATEGORİLER
             data = []
-            headers = ["Akademi Adı", "Kategori ID", "Dal / Kategori Adı"]
+            headers = ["Akademi Adı", "Kategori ID", "Dal / Kategori Adı", "Ders Tipi"]
             for akademi in akademiler:
                 items = [k for k in all_sinif_kategorileri if k.akademi_adi == akademi.name]
                 append_academy_data(data, akademi.name, headers, items, lambda k: [
-                    k.akademi_adi or "", str(k.id), k.ad or ""
+                    k.akademi_adi or "", str(k.id), k.ad or "", getattr(k, "ders_tipi", None) or "Grup"
                 ])
             update_ws("Dallar ve Kategoriler", headers, data)
 

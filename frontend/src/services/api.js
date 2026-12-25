@@ -67,11 +67,25 @@ API.get = async (url, config) => {
         return { data: ogrencilerWithSiniflar };
       }
       
+      if (url.includes('/sinif-kategorileri/')) {
+        return { data: archive.sinif_kategorileri || [] };
+      }
+
       if (url.includes('/siniflar/')) {
+        const katTipMap = {};
+        (archive.sinif_kategorileri || []).forEach(k => {
+           if (k.ad) katTipMap[k.ad.trim().toLowerCase()] = k.ders_tipi || 'Grup';
+        });
         const siniflarWithDetails = archive.siniflar.map(s => {
-           const ogrenci_sayisi = archive.ogrenci_siniflar.filter(os => os.sinif_id === s.id).length;
+           const osList = archive.ogrenci_siniflar.filter(os => os.sinif_id === s.id);
+           const ogrenci_sayisi = osList.length;
+           const ogrenci_isimleri = osList.map(os => {
+              const o = archive.ogrenciler.find(st => st.id === os.ogrenci_id);
+              return o ? `${o.isim} ${o.soyisim}`.trim() : null;
+           }).filter(Boolean);
+           const ders_tipi = katTipMap[(s.kategori || '').trim().toLowerCase()] || 'Grup';
            const ders_programi = (archive.ders_programlari || []).filter(dp => dp.sinif_id === s.id);
-           return { ...s, ogrenci_sayisi, ders_programi };
+           return { ...s, ogrenci_sayisi, ogrenci_isimleri, ders_tipi, ders_programi };
         });
         return { data: siniflarWithDetails };
       }
@@ -247,11 +261,12 @@ export const getOgrenciSiniflar = (id, bypass = false) => withCache(`/ogrenciler
 // Sınıf Endpointleri (CACHED)
 export const getSiniflar = (bypass = false) => withCache('/siniflar/', () => API.get('/siniflar/'), bypass);
 export const getSiniflarBasic = (bypass = false) => withCache('/siniflar/?basic=true', () => API.get('/siniflar/?basic=true'), bypass);
-export const createSinif = (params) => API.post('/siniflar/', null, { params });
+export const createSinif = (data) => API.post('/siniflar/', data);
 export const updateSinif = (id, data) => API.put(`/siniflar/${id}`, data);
 export const deleteSinif = (id) => API.delete(`/siniflar/${id}`);
 export const getSinifKategorileri = (bypass = false) => withCache('/sinif-kategorileri/', () => API.get('/sinif-kategorileri/'), bypass);
 export const createSinifKategori = (data) => API.post('/sinif-kategorileri/', data);
+export const updateSinifKategori = (id, data) => API.put(`/sinif-kategorileri/${id}`, data);
 export const deleteSinifKategori = (id) => API.delete(`/sinif-kategorileri/${id}`);
 export const getSinifOgrencileri = (id, bypass = false) => withCache(`/siniflar/${id}/ogrenciler/`, () => API.get(`/siniflar/${id}/ogrenciler/`), bypass);
 

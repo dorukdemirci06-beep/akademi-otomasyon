@@ -1,5 +1,5 @@
-import React from 'react';
-import { Calendar, Minimize2, Maximize2, Trash2, Clock, User, MapPin } from 'lucide-react';
+import React, { useState } from 'react';
+import { Calendar, Minimize2, Maximize2, Trash2, Clock, User, Users, MapPin } from 'lucide-react';
 
 export const GUNLER = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
@@ -39,6 +39,26 @@ const HaftalikDersCizelgesi = ({
  onEditDers,
  readonly = false
 }) => {
+ const [dersTipiFilter, setDersTipiFilter] = useState('tumu'); // 'tumu' | 'Grup' | 'Özel'
+
+ const filteredProgram = dersTipiFilter === 'tumu'
+   ? (dersProgrami || [])
+   : (dersProgrami || []).filter(d => (d.ders_tipi || 'Grup') === dersTipiFilter);
+
+ const formatCompactOzelLabel = (ders) => {
+   const names = Array.isArray(ders.ogrenci_isimleri) ? ders.ogrenci_isimleri : [];
+   const katLabel = (ders.kategori || '').trim();
+   if (names.length > 2) {
+     const shortNames = `${names[0].split(' ')[0]}, ${names[1].split(' ')[0]} +${names.length - 2}`;
+     if (!katLabel) return `${shortNames} Özel Ders`;
+     const kl = katLabel.toLowerCase();
+     if (kl.endsWith('özel ders') || kl.endsWith('ozel ders')) return `${shortNames} ${katLabel}`;
+     if (kl.endsWith('özel') || kl.endsWith('ozel')) return `${shortNames} ${katLabel} Ders`;
+     return `${shortNames} ${katLabel} Özel Ders`;
+   }
+   return ders.gorunen_ad || ders.ders_adi || ders.sinif_adi;
+ };
+
  return (
  <>
  <style>{`
@@ -56,11 +76,33 @@ const HaftalikDersCizelgesi = ({
  `}</style>
  {/* HAFTALIK DERS PROGRAMI SEKSİYONU */}
  <div className="neo-card rounded-3xl p-6 space-y-4 text-slate-800 dark:text-slate-100">
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b pb-3">
+ <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
+ <div className="flex flex-wrap items-center gap-3">
  <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
  <Calendar className="w-5 h-5 text-[#0284c7]" />
  <span>Haftalık Ders Çizelgesi</span>
  </h2>
+ <div className="inline-flex items-center gap-1 p-1 rounded-full neo-input">
+   {[
+     { key: 'tumu', label: 'Tümü' },
+     { key: 'Grup', label: 'Grup' },
+     { key: 'Özel', label: 'Özel Ders' }
+   ].map(opt => (
+     <button
+       key={opt.key}
+       type="button"
+       onClick={() => setDersTipiFilter(opt.key)}
+       className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+         dersTipiFilter === opt.key
+           ? (opt.key === 'Özel' ? 'bg-purple-600 text-white shadow-sm' : 'bg-[#0284c7] text-white shadow-sm')
+           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+       }`}
+     >
+       {opt.label}
+     </button>
+   ))}
+ </div>
+ </div>
  {isEditMode ? (
  <span className="text-xs font-bold text-[#2eb82e] animate-pulse flex items-center gap-1.5">
  <span className="w-2 h-2 rounded-full bg-[#2eb82e] inline-block"></span>
@@ -76,7 +118,7 @@ const HaftalikDersCizelgesi = ({
  <div className="flex flex-col lg:flex-row gap-2.5 pt-2 w-full items-stretch transition-all duration-500 ease-in-out">
  {GUNLER.map(gun => {
  const isExpanded = expandedGun === gun;
- const gunDersleri = dersProgrami.filter(d => d.gun === gun);
+ const gunDersleri = filteredProgram.filter(d => d.gun === gun);
  gunDersleri.sort((a, b) => (a.baslangic_saati || '').localeCompare(b.baslangic_saati || ''));
 
  const formatTime = (t) => t ? t.substring(0, 5) : '';
@@ -170,9 +212,24 @@ const HaftalikDersCizelgesi = ({
  )}
 
  {/* Ders / Sınıf Adı */}
- <div className={`font-extrabold tracking-tight pr-4 ${isExpanded ? 'text-sm whitespace-normal' : 'text-[11px] truncate'}`}>
- {ders.ders_adi || ders.sinif_adi}
- </div>
+ {(() => {
+   const isOzel = ders.ders_tipi === 'Özel';
+   const isTelafi = !!(ders.ders_adi && ders.ders_adi.includes('[TELAFİ]'));
+   const fullTitle = isTelafi
+     ? ders.ders_adi
+     : isOzel
+     ? (ders.gorunen_ad || ders.ders_adi || ders.sinif_adi)
+     : (ders.ders_adi || ders.sinif_adi);
+   const displayTitle = isOzel && !isExpanded && !isTelafi ? formatCompactOzelLabel(ders) : fullTitle;
+   return (
+     <div
+       title={fullTitle}
+       className={`font-extrabold tracking-tight pr-4 ${isExpanded ? 'text-sm whitespace-normal' : 'text-[11px] truncate'}`}
+     >
+       {displayTitle}
+     </div>
+   );
+ })()}
 
  {/* Saat */}
  <div className={`font-medium opacity-90 mt-1 flex items-center gap-1 ${isExpanded ? 'text-xs' : 'text-[10px]'}`}>
@@ -198,14 +255,23 @@ const HaftalikDersCizelgesi = ({
  </div>
  )}
 
- {/* Sınıf Bilgisi & Seçili Rozeti */}
- <div className="mt-1.5 flex justify-between items-center text-[10px] font-semibold opacity-80 pt-1 border-t dark:border-white/10">
- <span className={isExpanded ? 'whitespace-normal font-bold' : 'truncate'}>{ders.sinif_adi}</span>
+ {/* Sınıf Bilgisi & Seçili / Özel Ders Rozeti */}
+ <div className="mt-1.5 flex justify-between items-center gap-1 text-[10px] font-semibold opacity-85 pt-1 border-t dark:border-white/10">
+ <span className={isExpanded ? 'whitespace-normal font-bold' : 'truncate'}>
+ {ders.ders_tipi === 'Özel' ? (ders.kategori || ders.sinif_adi) : ders.sinif_adi}
+ </span>
+ <div className="flex items-center gap-1 shrink-0 ml-1">
+ {ders.ders_tipi === 'Özel' && (
+ <span className="bg-purple-600 text-white font-black px-1.5 py-0.5 rounded text-[8px]">
+ ÖZEL
+ </span>
+ )}
  {isSelected && (
- <span className="bg-emerald-500 text-white dark:text-slate-950 font-black px-1.5 py-0.5 rounded text-[8px] shrink-0 ml-1">
+ <span className="bg-emerald-500 text-white dark:text-slate-950 font-black px-1.5 py-0.5 rounded text-[8px]">
  SEÇİLİ
  </span>
  )}
+ </div>
  </div>
  </div>
  );
