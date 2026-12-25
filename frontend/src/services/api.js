@@ -67,15 +67,31 @@ API.get = async (url, config) => {
         return { data: ogrencilerWithSiniflar };
       }
       
+      const buildArchiveKatTipMap = () => {
+        const map = {};
+        (archive.sinif_kategorileri || []).forEach(k => {
+          if (k.ad) map[k.ad.trim().toLowerCase()] = k.ders_tipi || 'Grup';
+        });
+        return map;
+      };
+
+      const formatArchiveGorunenAd = (sinifAdi, kategori, dersTipi, ogrenciIsimleri) => {
+        if (dersTipi !== 'Özel' || !ogrenciIsimleri || ogrenciIsimleri.length === 0) return sinifAdi;
+        const isimStr = ogrenciIsimleri.join(', ');
+        const katLabel = (kategori || '').trim();
+        if (!katLabel) return `${isimStr} Özel Ders`;
+        const kl = katLabel.toLowerCase();
+        if (kl.endsWith('özel ders') || kl.endsWith('ozel ders')) return `${isimStr} ${katLabel}`;
+        if (kl.endsWith('özel') || kl.endsWith('ozel')) return `${isimStr} ${katLabel} Ders`;
+        return `${isimStr} ${katLabel} Özel Ders`;
+      };
+
       if (url.includes('/sinif-kategorileri/')) {
         return { data: archive.sinif_kategorileri || [] };
       }
 
       if (url.includes('/siniflar/')) {
-        const katTipMap = {};
-        (archive.sinif_kategorileri || []).forEach(k => {
-           if (k.ad) katTipMap[k.ad.trim().toLowerCase()] = k.ders_tipi || 'Grup';
-        });
+        const katTipMap = buildArchiveKatTipMap();
         const siniflarWithDetails = archive.siniflar.map(s => {
            const osList = archive.ogrenci_siniflar.filter(os => os.sinif_id === s.id);
            const ogrenci_sayisi = osList.length;
@@ -84,8 +100,11 @@ API.get = async (url, config) => {
               return o ? `${o.isim} ${o.soyisim}`.trim() : null;
            }).filter(Boolean);
            const ders_tipi = katTipMap[(s.kategori || '').trim().toLowerCase()] || 'Grup';
-           const ders_programi = (archive.ders_programlari || []).filter(dp => dp.sinif_id === s.id);
-           return { ...s, ogrenci_sayisi, ogrenci_isimleri, ders_tipi, ders_programi };
+           const gorunen_ad = formatArchiveGorunenAd(s.sinif_adi, s.kategori, ders_tipi, ogrenci_isimleri);
+           const ders_programi = (archive.ders_programlari || [])
+             .filter(dp => dp.sinif_id === s.id)
+             .map(dp => ({ ...dp, ders_tipi, kategori: s.kategori || null, ogrenci_isimleri, gorunen_ad }));
+           return { ...s, ogrenci_sayisi, ogrenci_isimleri, ders_tipi, gorunen_ad, ders_programi };
         });
         return { data: siniflarWithDetails };
       }
@@ -102,8 +121,20 @@ API.get = async (url, config) => {
       }
       
       if (url.includes('/yoklama/')) {
-         // filter yoklamalar if sinif_id is provided in params
-         let yoks = archive.yoklamalar;
+         const katTipMap = buildArchiveKatTipMap();
+         let yoks = (archive.yoklamalar || []).map(y => {
+            const s = (archive.siniflar || []).find(cl => cl.id === y.sinif_id);
+            const o = (archive.ogrenciler || []).find(st => st.id === y.ogrenci_id);
+            const kategori = s?.kategori || null;
+            const ders_tipi = katTipMap[(kategori || '').trim().toLowerCase()] || 'Grup';
+            return {
+              ...y,
+              ogrenci_adi: y.ogrenci_adi || (o ? `${o.isim} ${o.soyisim}`.trim() : null),
+              sinif_adi: y.sinif_adi || (s ? s.sinif_adi : null),
+              ders_tipi,
+              kategori
+            };
+         });
          if (config && config.params) {
             if (config.params.sinif_id) {
                yoks = yoks.filter(y => y.sinif_id == config.params.sinif_id);
@@ -116,16 +147,30 @@ API.get = async (url, config) => {
       }
       
       if (url.includes('/ders-programi/')) {
+        const katTipMap = buildArchiveKatTipMap();
         const dersler = archive.ders_programlari || [];
         const enrichedDersler = dersler.map(d => {
            const colors = ['sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'emerald', 'teal', 'cyan', 'orange', 'amber'];
            const randomColor = colors[(d.sinif_id || d.id || 0) % colors.length];
-           let finalDers = { ...d, renk: d.renk || randomColor };
-           if (!finalDers.sinif_adi) {
-              const s = archive.siniflar.find(s => s.id === d.sinif_id);
-              finalDers.sinif_adi = s ? s.sinif_adi : '';
-           }
-           return finalDers;
+           const s = (archive.siniflar || []).find(cl => cl.id === d.sinif_id);
+           const osList = (archive.ogrenci_siniflar || []).filter(os => os.sinif_id === d.sinif_id);
+           const ogrenci_isimleri = osList.map(os => {
+              const o = (archive.ogrenciler || []).find(st => st.id === os.ogrenci_id);
+              return o ? `${o.isim} ${o.soyisim}`.trim() : null;
+           }).filter(Boolean);
+           const kategori = s?.kategori || null;
+           const ders_tipi = katTipMap[(kategori || '').trim().toLowerCase()] || 'Grup';
+           const sinif_adi = d.sinif_adi || (s ? s.sinif_adi : '');
+           const gorunen_ad = formatArchiveGorunenAd(sinif_adi, kategori, ders_tipi, ogrenci_isimleri);
+           return {
+              ...d,
+              renk: d.renk || randomColor,
+              sinif_adi,
+              ders_tipi,
+              kategori,
+              ogrenci_isimleri,
+              gorunen_ad
+           };
         });
         return { data: enrichedDersler };
       }

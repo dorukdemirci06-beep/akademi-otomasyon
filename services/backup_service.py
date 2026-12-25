@@ -184,10 +184,15 @@ def backup_all_to_sheets(raise_on_error: bool = False):
             all_ogretmenler = db.query(models.Ogretmen).all()
             all_personeller = db.query(models.Personel).all()
             all_degerlendirmeler = db.query(models.Degerlendirme).all()
+            all_derslikler = db.query(models.Derslik).all()
             all_ders_programlari = db.query(models.DersProgrami).options(
                 joinedload(models.DersProgrami.sinif),
                 joinedload(models.DersProgrami.derslik)
             ).all()
+            kat_tip_by_ak = {}
+            for k in all_sinif_kategorileri:
+                if k.ad:
+                    kat_tip_by_ak[(k.akademi_adi or "", k.ad.strip().lower())] = getattr(k, "ders_tipi", None) or "Grup"
 
             # 1. ÖĞRENCİLER
             data = []
@@ -215,13 +220,19 @@ def backup_all_to_sheets(raise_on_error: bool = False):
             headers = ["Akademi Adı", "Sınıf ID", "Sınıf Adı", "Dal / Kategori", "Öğretmen Adı", "Derslik Bilgisi", "Kapasite", "Kayıtlı Öğrenci Sayısı"]
             
             def get_sinif_derslikler(s):
-                derslikler = []
-                if getattr(s, "derslik", None) and s.derslik.ad:
-                    derslikler.append(s.derslik.ad)
+                slot_rooms = []
                 for p in [dp for dp in all_ders_programlari if dp.sinif_id == s.id]:
-                    if p.derslik and p.derslik.ad and p.derslik.ad not in derslikler:
-                        derslikler.append(p.derslik.ad)
-                return ", ".join(derslikler) if derslikler else "Belirtilmedi"
+                    if p.derslik and p.derslik.ad:
+                        slot_rooms.append((p.gun or "", p.derslik.ad))
+                if slot_rooms:
+                    unique_names = list(dict.fromkeys(ad for _, ad in slot_rooms))
+                    if len(unique_names) > 1:
+                        labels = list(dict.fromkeys(f"{gun}: {ad}" if gun else ad for gun, ad in slot_rooms))
+                        return ", ".join(labels)
+                    return unique_names[0]
+                if getattr(s, "derslik", None) and s.derslik.ad:
+                    return s.derslik.ad
+                return "Belirtilmedi"
 
             def get_sinif_ogretmen(s):
                 if getattr(s, "ogretmen_adi", None):
@@ -250,6 +261,16 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                     k.akademi_adi or "", str(k.id), k.ad or "", getattr(k, "ders_tipi", None) or "Grup"
                 ])
             update_ws("Dallar ve Kategoriler", headers, data)
+
+            # 2A-2. DERSLİKLER
+            data = []
+            headers = ["Akademi Adı", "Derslik ID", "Derslik Adı", "Kapasite"]
+            for akademi in akademiler:
+                items = [d for d in all_derslikler if d.akademi_adi == akademi.name]
+                append_academy_data(data, akademi.name, headers, items, lambda d: [
+                    d.akademi_adi or "", str(d.id), d.ad or "", str(getattr(d, "kapasite", 20) or 20)
+                ])
+            update_ws("Derslikler", headers, data)
 
             # 2B. ÖĞRENCİ DERS KAYITLARI (AKTİF KONTENJAN & DERS HAKLARI)
             data = []
@@ -291,7 +312,7 @@ def backup_all_to_sheets(raise_on_error: bool = False):
 
             # 4. YOKLAMALAR
             data = []
-            headers = ["Akademi Adı", "Yoklama ID", "Öğrenci ID", "Öğrenci Adı Soyadı", "Sınıf ID", "Sınıf Adı", "Tarih", "Durum", "Açıklama"]
+            headers = ["Akademi Adı", "Yoklama ID", "Öğrenci ID", "Öğrenci Adı Soyadı", "Sınıf ID", "Sınıf Adı", "Tarih", "Durum", "Açıklama", "Ders Tipi"]
             for akademi in akademiler:
                 items = [y for y in all_yoklamalar if y.akademi_adi == akademi.name]
                 append_academy_data(data, akademi.name, headers, items, lambda y: [
@@ -299,7 +320,8 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                     f"{y.ogrenci.isim} {y.ogrenci.soyisim}" if y.ogrenci else "Bilinmiyor",
                     str(y.sinif_id or ""), 
                     y.sinif.sinif_adi if y.sinif else "Bilinmiyor",
-                    y.tarih.strftime("%Y-%m-%d %H:%M") if y.tarih else "", y.durum or "", y.aciklama or ""
+                    y.tarih.strftime("%Y-%m-%d %H:%M") if y.tarih else "", y.durum or "", y.aciklama or "",
+                    kat_tip_by_ak.get((y.akademi_adi or "", ((y.sinif.kategori if y.sinif else "") or "").strip().lower()), "Grup")
                 ])
             update_ws("Yoklamalar", headers, data)
 
@@ -369,7 +391,7 @@ def backup_all_to_sheets(raise_on_error: bool = False):
 
             # 10. DERS PROGRAMI
             data = []
-            headers = ["Akademi Adı", "Program ID", "Sınıf Adı", "Derslik Adı", "Gün", "Başlangıç Saati", "Bitiş Saati", "Ders Adı", "Öğretmen Adı", "Renk"]
+            headers = ["Akademi Adı", "Program ID", "Sınıf Adı", "Derslik Adı", "Gün", "Başlangıç Saati", "Bitiş Saati", "Ders Adı", "Öğretmen Adı", "Renk", "Sınıf ID", "Derslik ID"]
             for akademi in akademiler:
                 items = [dp for dp in all_ders_programlari if dp.sinif and dp.sinif.akademi_adi == akademi.name]
                 append_academy_data(data, akademi.name, headers, items, lambda dp: [
@@ -377,7 +399,8 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                     dp.sinif.sinif_adi if dp.sinif else "Bilinmiyor",
                     dp.derslik.ad if dp.derslik else "Belirtilmedi",
                     dp.gun or "", dp.baslangic_saati or "", dp.bitis_saati or "", 
-                    dp.ders_adi or "", dp.ogretmen_adi or "", dp.renk or ""
+                    dp.ders_adi or "", dp.ogretmen_adi or "", dp.renk or "",
+                    str(dp.sinif_id or ""), str(dp.derslik_id or "")
                 ])
             update_ws("Ders Programı", headers, data)
 
