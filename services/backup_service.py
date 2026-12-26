@@ -200,7 +200,8 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                 "Akademi Adı", "Öğrenci ID", "İsim", "Soyisim", "TC", "Doğum Tarihi",
                 "Öğrenci Meslek", "İletişim Kişisi", "Telefon", "E-posta", "Kayıt Tarihi",
                 "Durum", "Bakiye", "Anne İsim", "Anne Meslek", "Anne Telefon",
-                "Baba İsim", "Baba Meslek", "Baba Telefon"
+                "Baba İsim", "Baba Meslek", "Baba Telefon", "Notlar",
+                "Diğer İsim", "Diğer Yakınlık", "Diğer Meslek", "Diğer Telefon"
             ]
             for akademi in akademiler:
                 items = [o for o in all_ogrenciler if o.akademi_adi == akademi.name]
@@ -211,7 +212,10 @@ def backup_all_to_sheets(raise_on_error: bool = False):
                     o.kayit_tarihi.strftime("%Y-%m-%d %H:%M") if o.kayit_tarihi else "",
                     o.durum or "", str(o.bakiye or 0.0),
                     o.anne_isim or "", o.anne_meslek or "", o.anne_telefon or "",
-                    o.baba_isim or "", o.baba_meslek or "", o.baba_telefon or ""
+                    o.baba_isim or "", o.baba_meslek or "", o.baba_telefon or "",
+                    getattr(o, "notlar", "") or "",
+                    getattr(o, "diger_isim", "") or "", getattr(o, "diger_yakinlik", "") or "",
+                    getattr(o, "diger_meslek", "") or "", getattr(o, "diger_telefon", "") or ""
                 ])
             update_ws("Öğrenciler", headers, data)
 

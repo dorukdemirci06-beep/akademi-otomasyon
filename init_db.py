@@ -32,6 +32,13 @@ def auto_migrate():
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS akademi_adi VARCHAR DEFAULT 'Test1';"))
             
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS meslek VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS notlar VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_isim VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_yakinlik VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_tc VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_telefon VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_eposta VARCHAR;"))
+            conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS diger_meslek VARCHAR;"))
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS dogum_tarihi VARCHAR;"))
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS birincil_veli VARCHAR DEFAULT 'Kendisi';"))
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS ogrenci_meslek VARCHAR;"))

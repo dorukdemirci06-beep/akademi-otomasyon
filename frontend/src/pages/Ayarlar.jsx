@@ -208,9 +208,11 @@ export default function Ayarlar({ showToast, user }) {
       } else {
         if (student.birincil_veli === 'Anne' && student.anne_telefon) phone = student.anne_telefon;
         else if (student.birincil_veli === 'Baba' && student.baba_telefon) phone = student.baba_telefon;
+        else if (student.birincil_veli === 'Diğer' && student.diger_telefon) phone = student.diger_telefon;
         else if (student.telefon) phone = student.telefon;
         else if (student.anne_telefon) phone = student.anne_telefon;
         else if (student.baba_telefon) phone = student.baba_telefon;
+        else if (student.diger_telefon) phone = student.diger_telefon;
       }
 
       if (phone) {

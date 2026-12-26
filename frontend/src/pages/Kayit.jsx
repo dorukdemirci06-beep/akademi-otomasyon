@@ -1,12 +1,45 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Search, UserMinus, UserCheck, BookPlus, ArrowUpDown, Users, UserX, X,
- ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2 } from 'lucide-react';
+ ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2, FileText } from 'lucide-react';
 import { getOgrenciler, createOgrenci, deleteOgrenci, updateOgrenciDurum, updateOgrenciInfo, kaydetOgrenciSinif, getOgrenciSiniflar, getSiniflar, deleteOgrenciSinif } from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
 import CustomDatePicker from '../components/CustomDatePicker';
-import { formatTL } from '../utils/formatters';
+import { formatTL, capitalizeTurkishWords } from '../utils/formatters';
+
+const NAME_CAPITALIZE_FIELDS = new Set(['isim', 'soyisim', 'anne_isim', 'baba_isim', 'diger_isim', 'diger_yakinlik']);
+
+const EMPTY_OGRENCI_FORM = {
+ isim: '',
+ soyisim: '',
+ tc: '',
+ dogum_tarihi: '',
+ meslek: '',
+ telefon: '',
+ eposta: '',
+ adres: '',
+ notlar: '',
+ sinif_adi: '',
+ bakiye: 0.0,
+ birincil_veli: 'Kendisi',
+ anne_isim: '',
+ anne_tc: '',
+ anne_telefon: '',
+ anne_eposta: '',
+ anne_meslek: '',
+ baba_isim: '',
+ baba_tc: '',
+ baba_telefon: '',
+ baba_eposta: '',
+ baba_meslek: '',
+ diger_isim: '',
+ diger_yakinlik: '',
+ diger_tc: '',
+ diger_telefon: '',
+ diger_eposta: '',
+ diger_meslek: '',
+};
 
 const Kayit = () => {
  const navigate = useNavigate();
@@ -80,29 +113,7 @@ const Kayit = () => {
  };
 
  // Form State
- const [formData, setFormData] = useState({
- isim: '',
- soyisim: '',
- tc: '',
- dogum_tarihi: '',
- meslek: '',
- telefon: '',
- eposta: '',
- adres: '',
- sinif_adi: '',
-    bakiye: 0.0,
-    birincil_veli: 'Kendisi',
- anne_isim: '',
- anne_tc: '',
- anne_telefon: '',
- anne_eposta: '',
- anne_meslek: '',
- baba_isim: '',
- baba_tc: '',
- baba_telefon: '',
- baba_eposta: '',
- baba_meslek: '',
- });
+ const [formData, setFormData] = useState({ ...EMPTY_OGRENCI_FORM });
 
  const [ekDersData, setEkDersData] = useState({
  sinif_adi: '',
@@ -162,7 +173,9 @@ const Kayit = () => {
  };
 
  const handleInputChange = (e) => {
- setFormData({ ...formData, [e.target.name]: e.target.value });
+ const { name, value } = e.target;
+ const finalValue = NAME_CAPITALIZE_FIELDS.has(name) ? capitalizeTurkishWords(value) : value;
+ setFormData(prev => ({ ...prev, [name]: finalValue }));
  };
 
  const handleSubmit = async (e) => {
@@ -177,27 +190,18 @@ const Kayit = () => {
  setEditId(null);
  showToast('Öğrenci bilgileri başarıyla güncellendi!');
  await updateOgrenciInfo(targetEditId, updatedSnapshot);
- setFormData({
- isim: '', soyisim: '', tc: '', dogum_tarihi: '', meslek: '', telefon: '', eposta: '', adres: '',
- sinif_adi: '',
-    bakiye: 0.0,
-    birincil_veli: 'Kendisi', anne_isim: '', anne_tc: '', anne_telefon: '',
- anne_eposta: '', anne_meslek: '', baba_isim: '', baba_tc: '', baba_telefon: '', baba_eposta: '', baba_meslek: ''
- });
+ setFormData({ ...EMPTY_OGRENCI_FORM });
  } else {
  const response = await createOgrenci(formData);
  showToast('Öğrenci ve veli bilgileri başarıyla kaydedildi!');
  setShowModal(false);
  setIsEditing(false);
  setEditId(null);
- setFormData({
- isim: '', soyisim: '', tc: '', dogum_tarihi: '', meslek: '', telefon: '', eposta: '', adres: '',
- sinif_adi: '',
-    bakiye: 0.0,
-    birincil_veli: 'Kendisi', anne_isim: '', anne_tc: '', anne_telefon: '',
- anne_eposta: '', anne_meslek: '', baba_isim: '', baba_tc: '', baba_telefon: '', baba_eposta: '', baba_meslek: ''
- });
- navigate('/finans', { state: { autoSelectStudentId: response.data.id } });
+ setFormData({ ...EMPTY_OGRENCI_FORM });
+ if (response?.data) {
+   setOgrenciler(prev => [...prev, response.data]);
+ }
+ fetchOgrenciler(true);
  }
  } catch (err) {
  const detail = err.response?.data?.detail || 'İşlem başarısız oldu.';
@@ -208,13 +212,15 @@ const Kayit = () => {
  const handleEditOgrenci = (ogrenci) => {
  setFormData({
  isim: ogrenci.isim || '', soyisim: ogrenci.soyisim || '', tc: ogrenci.tc || '', dogum_tarihi: ogrenci.dogum_tarihi || '',
- meslek: ogrenci.meslek || '', telefon: ogrenci.telefon || '', eposta: ogrenci.eposta || '', adres: ogrenci.adres || '',
+ meslek: ogrenci.meslek || '', telefon: ogrenci.telefon || '', eposta: ogrenci.eposta || '', adres: ogrenci.adres || '', notlar: ogrenci.notlar || '',
  sinif_adi: ogrenci.sinif_adi || '',
       birincil_veli: ogrenci.birincil_veli || 'Kendisi', bakiye: ogrenci.bakiye || 0.0, 
  anne_isim: ogrenci.anne_isim || '', anne_tc: ogrenci.anne_tc || '', anne_telefon: ogrenci.anne_telefon || '',
  anne_eposta: ogrenci.anne_eposta || '', anne_meslek: ogrenci.anne_meslek || '', 
  baba_isim: ogrenci.baba_isim || '', baba_tc: ogrenci.baba_tc || '', baba_telefon: ogrenci.baba_telefon || '', 
- baba_eposta: ogrenci.baba_eposta || '', baba_meslek: ogrenci.baba_meslek || ''
+ baba_eposta: ogrenci.baba_eposta || '', baba_meslek: ogrenci.baba_meslek || '',
+ diger_isim: ogrenci.diger_isim || '', diger_yakinlik: ogrenci.diger_yakinlik || '', diger_tc: ogrenci.diger_tc || '',
+ diger_telefon: ogrenci.diger_telefon || '', diger_eposta: ogrenci.diger_eposta || '', diger_meslek: ogrenci.diger_meslek || ''
  });
  setEditId(ogrenci.id);
  setIsEditing(true);
@@ -324,7 +330,11 @@ const Kayit = () => {
  const anneMeslek = (o.anne_meslek || '').toLowerCase();
  const baba = (o.baba_isim || '').toLowerCase();
  const babaMeslek = (o.baba_meslek || '').toLowerCase();
- return name.includes(term) || phone.includes(term) || tc.includes(term) || anne.includes(term) || anneMeslek.includes(term) || baba.includes(term) || babaMeslek.includes(term);
+ const diger = (o.diger_isim || '').toLowerCase();
+ const digerTel = (o.diger_telefon || '').toLowerCase();
+ const digerYakinlik = (o.diger_yakinlik || '').toLowerCase();
+ const notlar = (o.notlar || '').toLowerCase();
+ return name.includes(term) || phone.includes(term) || tc.includes(term) || anne.includes(term) || anneMeslek.includes(term) || baba.includes(term) || babaMeslek.includes(term) || diger.includes(term) || digerTel.includes(term) || digerYakinlik.includes(term) || notlar.includes(term);
  })
  .sort((a, b) => {
  if (sortOption === 'isim_asc') {
@@ -354,13 +364,7 @@ const Kayit = () => {
  onClick={() => {
  setIsEditing(false);
  setEditId(null);
- setFormData({
- isim: '', soyisim: '', tc: '', dogum_tarihi: '', meslek: '', telefon: '', eposta: '', adres: '',
- sinif_adi: '',
-    bakiye: 0.0,
-    birincil_veli: 'Kendisi', anne_isim: '', anne_tc: '', anne_telefon: '',
- anne_eposta: '', anne_meslek: '', baba_isim: '', baba_tc: '', baba_telefon: '', baba_eposta: '', baba_meslek: ''
- });
+ setFormData({ ...EMPTY_OGRENCI_FORM });
  setShowModal(true);
  }}
  className="px-4 py-2.5 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white font-bold text-sm rounded-full transition -emerald-900/20 flex items-center gap-2 cursor-pointer"
@@ -507,6 +511,15 @@ const Kayit = () => {
  Aktif
  </span>
  )}
+ {o.notlar && (
+ <span
+   title={o.notlar}
+   className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30"
+ >
+   <FileText className="w-3 h-3" />
+   <span>Not</span>
+ </span>
+ )}
  </div>
  </td>
 
@@ -518,7 +531,9 @@ const Kayit = () => {
     let labelToUse = 'Kendisi';
     if (o.birincil_veli === 'Anne' && o.anne_telefon) { phoneToUse = o.anne_telefon; labelToUse = 'Anne'; }
     else if (o.birincil_veli === 'Baba' && o.baba_telefon) { phoneToUse = o.baba_telefon; labelToUse = 'Baba'; }
-    else if (o.birincil_veli === 'Kendisi' && !o.telefon && o.anne_telefon) { phoneToUse = o.anne_telefon; labelToUse = 'Anne'; } // Fallback
+    else if (o.birincil_veli === 'Diğer' && o.diger_telefon) { phoneToUse = o.diger_telefon; labelToUse = o.diger_yakinlik || 'Diğer'; }
+    else if (o.birincil_veli === 'Kendisi' && !o.telefon && o.anne_telefon) { phoneToUse = o.anne_telefon; labelToUse = 'Anne'; }
+    else if (!phoneToUse && o.diger_telefon) { phoneToUse = o.diger_telefon; labelToUse = o.diger_yakinlik || 'Diğer'; }
     
     if (phoneToUse) {
       const cleanPhone = phoneToUse.replace(/\D/g, '');
@@ -658,6 +673,15 @@ const Kayit = () => {
  <div><strong className="text-slate-800 dark:text-slate-200">Telefon:</strong> {o.telefon || '-'}</div>
  <div><strong className="text-slate-800 dark:text-slate-200">Adres:</strong> {o.adres || '-'}</div>
  </div>
+ {o.notlar && (
+ <div className="mt-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-slate-700 dark:text-slate-200">
+ <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300 flex items-center gap-1 mb-1">
+ <FileText className="w-3 h-3" />
+ <span>Kayıt Notu</span>
+ </div>
+ <p className="text-xs whitespace-pre-wrap leading-relaxed">{o.notlar}</p>
+ </div>
+ )}
  </div>
 
  {/* 2. ANNE / BABA VELİ BİLGİLERİ */}
@@ -681,6 +705,18 @@ const Kayit = () => {
  {o.baba_telefon && <span>Tel: {o.baba_telefon}</span>}
  </div>
  </div>
+ {(o.diger_isim || o.diger_telefon || o.diger_yakinlik) && (
+ <div className="p-2 rounded-2xl border border-purple-500/30 bg-purple-500/5">
+ <strong className="text-slate-800 dark:text-slate-200 block text-[11px]">
+ {o.diger_yakinlik ? `${o.diger_yakinlik}: ` : 'Diğer: '}{o.diger_isim || '-'}
+ </strong>
+ <div className="text-[11px] text-slate-500 dark:text-slate-400">
+ {o.diger_meslek && <span>Meslek: {o.diger_meslek} • </span>}
+ {o.diger_telefon && <span>Tel: {o.diger_telefon}</span>}
+ {o.diger_eposta && <span> • {o.diger_eposta}</span>}
+ </div>
+ </div>
+ )}
  </div>
  </div>
 
@@ -747,7 +783,9 @@ const Kayit = () => {
       let labelToUse = 'Kendisi';
       if (o.birincil_veli === 'Anne' && o.anne_telefon) { phoneToUse = o.anne_telefon; labelToUse = 'Anne'; }
       else if (o.birincil_veli === 'Baba' && o.baba_telefon) { phoneToUse = o.baba_telefon; labelToUse = 'Baba'; }
+      else if (o.birincil_veli === 'Diğer' && o.diger_telefon) { phoneToUse = o.diger_telefon; labelToUse = o.diger_yakinlik || 'Diğer'; }
       else if (o.birincil_veli === 'Kendisi' && !o.telefon && o.anne_telefon) { phoneToUse = o.anne_telefon; labelToUse = 'Anne'; }
+      else if (!phoneToUse && o.diger_telefon) { phoneToUse = o.diger_telefon; labelToUse = o.diger_yakinlik || 'Diğer'; }
       
       let waNumber = '';
       if (phoneToUse) {
@@ -814,6 +852,14 @@ const Kayit = () => {
                  <div className="flex justify-between"><span>Doğum T:</span> <span className="font-bold">{o.dogum_tarihi ? new Date(o.dogum_tarihi).toLocaleDateString('tr-TR') : '-'}</span></div>
                  <div className="flex justify-between"><span>Meslek:</span> <span className="font-bold">{o.meslek || '-'}</span></div>
                  <div className="flex justify-between"><span>E-Posta:</span> <span className="font-bold">{o.eposta || '-'}</span></div>
+                 {o.notlar && (
+                   <div className="pt-1.5">
+                     <span className="font-semibold text-amber-600 dark:text-amber-300 flex items-center gap-1 mb-1">
+                       <FileText className="w-3 h-3" /> Kayıt Notu:
+                     </span>
+                     <p className="bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-xl text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{o.notlar}</p>
+                   </div>
+                 )}
                </div>
 
                <div className="space-y-1.5">
@@ -826,6 +872,14 @@ const Kayit = () => {
                    <strong className="block text-[11px] text-slate-700 dark:text-slate-300">Baba: {o.baba_isim || '-'}</strong>
                    <span className="text-slate-500">Tel: {o.baba_telefon || '-'}</span>
                  </div>
+                 {(o.diger_isim || o.diger_telefon || o.diger_yakinlik) && (
+                   <div className="p-3 neo-input rounded-xl border border-purple-500/30">
+                     <strong className="block text-[11px] text-slate-700 dark:text-slate-300">
+                       {o.diger_yakinlik ? `${o.diger_yakinlik}: ` : 'Diğer: '}{o.diger_isim || '-'}
+                     </strong>
+                     <span className="text-slate-500">Tel: {o.diger_telefon || '-'}</span>
+                   </div>
+                 )}
                </div>
 
                <div className="space-y-2">
@@ -869,7 +923,7 @@ const Kayit = () => {
  {/* Modal: Yeni Öğrenci Ekle */}
  {showModal && (
  <div className="fixed inset-0 backdrop-blur-md z-50 flex items-center justify-center p-4">
- <div className="neo-card rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col -slate-200 overflow-hidden text-slate-800 dark:text-slate-100">
+ <div className="neo-card rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col -slate-200 overflow-hidden text-slate-800 dark:text-slate-100">
  {/* STICKY FIXED HEADER */}
  <div className="flex justify-between items-center border-b px-6 py-4 shrink-0">
  <h2 className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
@@ -880,10 +934,12 @@ const Kayit = () => {
  </div>
 
  {/* SCROLLABLE FORM BODY */}
- <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 flex-1">
- {/* 1. Öğrenci Bilgileri */}
- <h3 className="text-sm font-bold uppercase tracking-wider mb-4 border-b border-emerald-200 dark:border-emerald-800/50 pb-2">
- {isEditing ? "Öğrenci Bilgilerini Güncelle" : "Öğrenci Temel Bilgileri"}
+ <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1">
+ <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+ {/* SOL SÜTUN: 1. Öğrenci Bilgileri + Kayıt Notu */}
+ <div className="space-y-4">
+ <h3 className="text-sm font-bold uppercase tracking-wider border-b border-emerald-200 dark:border-emerald-800/50 pb-2">
+ {isEditing ? "1. Öğrenci Bilgilerini Güncelle" : "1. Öğrenci Temel Bilgileri"}
  </h3>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
@@ -931,12 +987,22 @@ const Kayit = () => {
  </div>
  <div className="sm:col-span-2">
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Açık Adres</label>
- <textarea name="adres" rows="2" value={formData.adres} onChange={handleInputChange} className="w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none neo-input" placeholder="Öğrenci açık adresi..."></textarea>
+ <textarea name="adres" rows="2" value={formData.adres} onChange={handleInputChange} className="w-full px-3.5 py-2 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input" placeholder="Öğrenci açık adresi..."></textarea>
+ </div>
+ <div className="sm:col-span-2">
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+ <FileText className="w-3.5 h-3.5 text-amber-500" />
+ <span>Kayıt Notu</span>
+ </label>
+ <textarea name="notlar" rows="3" value={formData.notlar || ''} onChange={handleInputChange} className="w-full px-3.5 py-2.5 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input" placeholder="Örn: Hafta sonu müsait, sağlık notu, özel durum vb..."></textarea>
+ </div>
  </div>
  </div>
 
+ {/* SAĞ SÜTUN: 2. Anne & 3. Baba Veli Bilgileri + Birincil Veli */}
+ <div className="space-y-4">
  {/* 2. Anne Bilgileri */}
- <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1 pt-2">
+ <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1.5">
  2. Anne Veli Bilgileri
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -963,7 +1029,7 @@ const Kayit = () => {
  </div>
 
  {/* 3. Baba Bilgileri */}
- <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1 pt-2">
+ <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1.5 pt-1">
  3. Baba Veli Bilgileri
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -990,18 +1056,18 @@ const Kayit = () => {
  </div>
 
  {/* İletişim Kurulacak Kişi / Birincil Veli */}
- <div className="md:col-span-2 mt-4 p-4 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50">
- <h3 className="text-[13px] font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-1.5">
+ <div className="p-3.5 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 space-y-3">
+ <h3 className="text-[13px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
  <MessageCircle className="w-3.5 h-3.5 text-[#2eb82e]" />
  İletişim Kurulacak Kişi (Birincil Veli)
  </h3>
- <div className="flex bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-full w-fit gap-0.5">
- {['Kendisi', 'Anne', 'Baba'].map(option => (
+ <div className="flex flex-wrap bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-2xl w-fit gap-0.5">
+ {['Kendisi', 'Anne', 'Baba', 'Diğer'].map(option => (
  <button
  key={option}
  type="button"
  onClick={() => handleInputChange({ target: { name: 'birincil_veli', value: option } })}
- className={`px-6 py-1.5 rounded-lg text-[13px] font-bold transition-all duration-200 cursor-pointer ${
+ className={`px-4 py-1.5 rounded-xl text-[13px] font-bold transition-all duration-200 cursor-pointer ${
  formData.birincil_veli === option 
  ? 'bg-white dark:bg-slate-800 text-[#2eb82e] shadow-sm ring-1 ring-slate-200/50 dark:ring-slate-700/50' 
  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800/30'
@@ -1010,6 +1076,42 @@ const Kayit = () => {
  {option}
  </button>
  ))}
+ </div>
+
+ {(formData.birincil_veli === 'Diğer' || formData.diger_isim || formData.diger_telefon) && (
+ <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/60 space-y-2.5">
+ <div className="text-xs font-bold text-purple-500 uppercase tracking-wider">
+ Diğer İletişim Kişisi Bilgileri
+ </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Adı Soyadı</label>
+ <input type="text" name="diger_isim" value={formData.diger_isim || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Zeynep Kaya" />
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Yakınlık Derecesi</label>
+ <input type="text" name="diger_yakinlik" value={formData.diger_yakinlik || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Teyze, Dayı, Bakıcı, Eş" />
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
+ <input type="text" name="diger_telefon" value={formData.diger_telefon || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05554445566" />
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Meslek</label>
+ <input type="text" name="diger_meslek" value={formData.diger_meslek || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">TC Kimlik No</label>
+ <input type="text" name="diger_tc" value={formData.diger_tc || ''} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">E-Posta</label>
+ <input type="text" name="diger_eposta" value={formData.diger_eposta || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ </div>
+ </div>
+ </div>
+ )}
+ </div>
  </div>
  </div>
 

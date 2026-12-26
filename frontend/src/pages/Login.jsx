@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { GraduationCap, Lock, User, KeyRound, ShieldCheck, Sparkles, ArrowRight, AlertCircle, Sun, Moon, Building2, PlusCircle, Search, ChevronDown, Check, Trash2, ExternalLink, Layers, Activity, RefreshCw } from 'lucide-react';
-import { loginKullanici, getAkademiler, getAkademilerDetayli, kurAkademi, deleteAkademi, triggerSetupBackup, updateAkademiMaintenance, updateSystemMaintenance } from '../services/api';
+import { loginKullanici, getAkademiler, getAkademilerDetayli, kurAkademi, deleteAkademi, triggerSetupBackup, updateAkademiMaintenance, updateSystemMaintenance, verifySetupPin, setupQuickLogin } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import ConfirmModal from '../components/ConfirmModal';
 
@@ -29,6 +29,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [activeSetupPin, setActiveSetupPin] = useState('');
 
   const [showKurulumModal, setShowKurulumModal] = useState(false);
   const [akademilerDetayli, setAkademilerDetayli] = useState([]);
@@ -54,7 +55,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
     try {
       setBackupLoading(true);
       setPanelListMsg({ type: 'success', text: 'Yedekleme başlatıldı, Google Sheets\'e aktarılıyor...' });
-      await triggerSetupBackup('8907');
+      await triggerSetupBackup(activeSetupPin);
       setPanelListMsg({ type: 'success', text: 'Yedekleme komutu başarıyla gönderildi!' });
       setTimeout(() => setPanelListMsg({ type: '', text: '' }), 5000);
     } catch (err) {
@@ -174,10 +175,12 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
     }
   };
 
-  const fetchAkademilerDetayli = async (bypass = false) => {
+  const fetchAkademilerDetayli = async (bypass = false, pinOverride = null) => {
+    const pinToUse = pinOverride || activeSetupPin;
+    if (!pinToUse) return;
     try {
       setPanelLoading(true);
-      const res = await getAkademilerDetayli(bypass);
+      const res = await getAkademilerDetayli(pinToUse, bypass);
       if (res.data) {
         setAkademilerDetayli(res.data);
       }
@@ -200,7 +203,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
         is_maintenance_mode: newStatus,
         maintenance_message: newStatus ? 'Sistemimizde bakım ve güncelleme çalışmaları yapılmaktadır. En kısa sürede tekrar hizmetinizde olacağız.' : '',
         maintenance_end_time: ''
-      });
+      }, activeSetupPin);
       await fetchAkademilerDetayli(true);
       setTimeout(() => {
         setPanelListMsg({ type: '', text: '' });
@@ -222,7 +225,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
   const confirmDeleteAkademi = async () => {
     if (!akademiToDelete) return;
     try {
-      await deleteAkademi(akademiToDelete.id);
+      await deleteAkademi(akademiToDelete.id, activeSetupPin);
       await fetchAkademilerDetayli(true);
       const akRes = await getAkademiler(true);
       if (akRes.data) {
@@ -249,11 +252,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
     try {
       setPanelLoading(true);
       setPanelListMsg({ type: 'success', text: `'${akName}' akademisine süper yönetici olarak giriş yapılıyor...` });
-      const res = await loginKullanici({
-        kullanici_adi: 'doruk',
-        sifre: 'Dd150106!',
-        akademi_adi: akName,
-      });
+      const res = await setupQuickLogin(akName, activeSetupPin);
 
       const responseData = res.data;
       const token = responseData.access_token;
@@ -269,6 +268,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
       localStorage.setItem('user', JSON.stringify(userData));
 
       setShowKurulumModal(false);
+      setActiveSetupPin('');
       setPanelListMsg({ type: '', text: '' });
 
       if (onLoginSuccess) {
@@ -297,18 +297,26 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
     setShowPinModal(true);
   };
 
-  const handlePinSubmit = (e) => {
+  const handlePinSubmit = async (e) => {
     e.preventDefault();
-    if (pinInput.trim() === '8907') {
+    const enteredPin = pinInput.trim();
+    if (!enteredPin) {
+      setPinError('Lütfen yetkili şifresini giriniz.');
+      return;
+    }
+    try {
+      await verifySetupPin(enteredPin);
+      setActiveSetupPin(enteredPin);
       setShowPinModal(false);
       setPinInput('');
       setPinError('');
       setShowKurulumModal(true);
       setKurulumMsg({ type: '', text: '' });
       setPanelTab('list');
-      fetchAkademilerDetayli();
-    } else {
-      setPinError('Kurulum yetkili şifresi hatalı! Erişim engellendi.');
+      fetchAkademilerDetayli(true, enteredPin);
+    } catch (err) {
+      const detail = err.response?.data?.detail || 'Kurulum yetkili şifresi hatalı! Erişim engellendi.';
+      setPinError(detail);
     }
   };
 
@@ -332,7 +340,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
         ad_soyad: kurulumForm.ad_soyad.trim() || undefined,
         kullanici_adi: createdUsername,
         sifre: createdPassword,
-      });
+      }, activeSetupPin);
 
       // Güncel akademiler listesini yeniden çek (liste yenileme hatası kurulum başarısını etkilemesin)
       try {
@@ -362,7 +370,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
       // Eğer zaman aşımı/ağ hatası aldıysa fakat sunucu arka planda akademiyi oluşturduysa kontrol et
       if (err.code === 'ECONNABORTED' || err.message === 'Network Error') {
         try {
-          const checkRes = await getAkademilerDetayli(true);
+          const checkRes = await getAkademilerDetayli(activeSetupPin, true);
           if (checkRes.data && checkRes.data.some(a => a.name.toLowerCase() === createdAkademiName.toLowerCase())) {
             setAkademilerDetayli(checkRes.data);
             setSelectedAkademi(createdAkademiName);
@@ -618,7 +626,7 @@ const Login = ({ onLoginSuccess, kurulumOnly = false, onCancelKurulum = null }) 
               </>
       )}
 
-      {/* ================= MODAL 1: Kurulum Ekranı Yetkili Şifresi Doğrulama (8907) ================= */}
+      {/* ================= MODAL 1: Kurulum Ekranı Yetkili Şifresi Doğrulama ================= */}
       {showPinModal && (
         <div className="fixed inset-0 backdrop-blur-md z-[105] flex items-center justify-center p-4">
           <div className="neo-card max-w-xs w-full p-5 space-y-4 text-slate-800 dark:text-slate-100 animate-scale-in">

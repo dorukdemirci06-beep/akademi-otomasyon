@@ -1365,7 +1365,7 @@ const Yoklama = () => {
  {/* DERS PROGRAMINA YENİ DERS EKLEME MODALI */}
  {showAddModal && (
  <div className="fixed inset-0 backdrop-blur-sm z-50 flex items-center justify-center p-4">
- <div className="neo-card rounded-3xl w-full max-w-md p-6 space-y-5 animate-scale-in text-slate-800 dark:text-slate-100">
+ <div className="neo-card rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5 animate-scale-in text-slate-800 dark:text-slate-100">
  <div className="flex justify-between items-center border-b pb-3">
  <h3 className="text-base font-bold flex items-center gap-2">
  <Calendar className="w-5 h-5 text-indigo-500" />
@@ -1380,6 +1380,7 @@ const Yoklama = () => {
  </div>
 
  <form onSubmit={handleAddDersSubmit} className="space-y-4 text-sm">
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Sınıf Seçiniz</label>
  <SearchableSelect
@@ -1405,7 +1406,6 @@ const Yoklama = () => {
  />
  </div>
 
- <div className="grid grid-cols-2 gap-3">
  <div>
  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Başlangıç Saati</label>
  <TimePicker 
@@ -1413,7 +1413,8 @@ const Yoklama = () => {
    onChange={(val) => setNewDersForm(prev => ({ ...prev, baslangic_saati: val }))}
  />
  </div>
-  <div>
+
+ <div>
   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Ders Süresi (dk)</label>
   <select
     value={newDersForm.ders_suresi}
@@ -1428,18 +1429,6 @@ const Yoklama = () => {
     <option value="90">90 Dakika</option>
     <option value="120">120 Dakika</option>
   </select>
-  </div>
- </div>
-
- <div>
- <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Ders Adı / Konu (Opsiyonel)</label>
- <input
- type="text"
- placeholder="Örn: Piyano Temel Eğitimi"
- value={newDersForm.ders_adi}
- onChange={(e) => setNewDersForm(prev => ({ ...prev, ders_adi: e.target.value }))}
- className="w-full px-3.5 py-2 neo-input w-full rounded-full text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-indigo-500"
- />
  </div>
 
  <div>
@@ -1464,9 +1453,20 @@ const Yoklama = () => {
  />
  </div>
 
- <div>
+ <div className="md:col-span-2">
+ <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Ders Adı / Konu (Opsiyonel)</label>
+ <input
+ type="text"
+ placeholder="Örn: Piyano Temel Eğitimi"
+ value={newDersForm.ders_adi}
+ onChange={(e) => setNewDersForm(prev => ({ ...prev, ders_adi: e.target.value }))}
+ className="w-full px-3.5 py-2 neo-input rounded-full text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-indigo-500"
+ />
+ </div>
+
+ <div className="md:col-span-2">
  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Kart Rengi</label>
- <div className="flex flex-wrap justify-center gap-2.5 max-w-[370px] mx-auto">
+ <div className="flex flex-wrap gap-2">
  {RENK_OPTIONS.map(r => {
  const isSelected = newDersForm.renk === r.value;
  return (
@@ -1475,14 +1475,15 @@ const Yoklama = () => {
  type="button"
  title={r.label}
  onClick={() => setNewDersForm(prev => ({ ...prev, renk: r.value }))}
- className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 ease-in-out cursor-pointer text-white shadow-sm hover:shadow-md ${r.dotClass} ${
+ className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ease-in-out cursor-pointer text-white shadow-sm hover:shadow-md ${r.dotClass} ${
  isSelected ? 'ring-2 ring-offset-2 ring-slate-400 dark:ring-slate-500 scale-110' : 'opacity-80 hover:opacity-100 hover:scale-105'
  }`}
  >
- {isSelected && <Check className="w-4 h-4" strokeWidth={3} />}
+ {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
  </button>
  );
  })}
+ </div>
  </div>
  </div>
 
@@ -1509,7 +1510,7 @@ const Yoklama = () => {
  {/* TELAFİ DERSİ OLUŞTURMA MODALI */}
  {showTelafiModal && (
  <div className="fixed inset-0 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
- <div className="neo-card rounded-3xl max-w-md w-full p-6 space-y-5 animate-scale-in text-slate-800 dark:text-slate-100">
+ <div className="neo-card rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 animate-scale-in text-slate-800 dark:text-slate-100">
  <div className="flex justify-between items-center border-b pb-3">
  <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
  <CalendarPlus className="w-5 h-5 text-rose-500" />
@@ -1525,7 +1526,8 @@ const Yoklama = () => {
  </div>
 
  <form onSubmit={handleCreateTelafiSubmit} className="space-y-4 text-sm">
- <div>
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+ <div className="md:col-span-2">
  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Telafi Edilecek Sınıf / Branş *</label>
  <SearchableSelect
  value={telafiForm.sinif_id}
@@ -1559,15 +1561,16 @@ const Yoklama = () => {
  <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block">Bu tarih yoklama geçmişinde Telafi Tarihi rozeti olarak görüntülenir.</span>
  </div>
 
- <div>
+ <div className="md:col-span-2">
  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Telafi Açıklaması / Sebebi (Opsiyonel)</label>
  <input
  type="text"
  placeholder="Örn: 1 Ağustos İptal Dersinin Telafisi"
  value={telafiForm.aciklama}
  onChange={(e) => setTelafiForm({ ...telafiForm, aciklama: e.target.value })}
- className="w-full px-3.5 py-2.5 neo-input w-full rounded-full text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-rose-500"
+ className="w-full px-3.5 py-2.5 neo-input rounded-full text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-rose-500"
  />
+ </div>
  </div>
 
  <div className="flex justify-end gap-3 pt-3 border-t">

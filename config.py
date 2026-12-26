@@ -19,10 +19,14 @@ class Settings:
     
     _raw_origins = os.getenv(
         "ALLOWED_ORIGINS", 
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+        "https://kuyoedu.com,https://www.kuyoedu.com,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
     )
-    ALLOWED_ORIGINS: list = [origin.strip() for origin in _raw_origins.split(",") if origin.strip()]
+    ALLOWED_ORIGINS: list = list(dict.fromkeys(
+        [origin.strip().rstrip("/") for origin in _raw_origins.split(",") if origin.strip()]
+        + ["https://kuyoedu.com", "https://www.kuyoedu.com"]
+    ))
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
     ENCRYPTION_KEY: str = os.getenv("ENCRYPTION_KEY", "avuh5j4FcnjK14zY4RVqCR0SV78FwAB1JcQN35Cl5WU=")
+    SETUP_PIN: str = os.getenv("SETUP_PIN", "8907")
 
 settings = Settings()

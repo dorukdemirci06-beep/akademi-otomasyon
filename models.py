@@ -30,8 +30,16 @@ class Ogrenci(Base):
     baba_eposta = Column(String, nullable=True)
     baba_meslek = Column(String, nullable=True)
     
+    diger_isim = Column(String, nullable=True)
+    diger_yakinlik = Column(String, nullable=True)
+    diger_tc = Column(StringEncryptedType(String, settings.ENCRYPTION_KEY, FernetEngine), nullable=True)
+    diger_telefon = Column(String, nullable=True)
+    diger_eposta = Column(String, nullable=True)
+    diger_meslek = Column(String, nullable=True)
+    
     birincil_veli = Column(String, nullable=True, default="Kendisi")
     meslek = Column(String, nullable=True) # Yetişkin öğrenci mesleği
+    notlar = Column(String, nullable=True) # Öğrenci kayıt notu
     
     dogum_tarihi = Column(String, nullable=True) # YYYY-MM-DD
 

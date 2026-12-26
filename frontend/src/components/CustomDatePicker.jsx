@@ -37,8 +37,20 @@ const CustomDatePicker = ({
 
  const selectedDate = value ? parseDateStr(value) : null;
  const [viewDate, setViewDate] = useState(() => selectedDate || new Date());
+ const [isInputFocused, setIsInputFocused] = useState(false);
+
+ const formatDateToDDMMYYYY = (dateObj) => {
+   if (!dateObj || Number.isNaN(dateObj.getTime())) return '';
+   const d = String(dateObj.getDate()).padStart(2, '0');
+   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+   const y = dateObj.getFullYear();
+   return `${d}.${m}.${y}`;
+ };
+
+ const [textInput, setTextInput] = useState(() => (selectedDate ? formatDateToDDMMYYYY(selectedDate) : ''));
  
   const containerRef = useRef(null);
+  const inputRef = useRef(null);
   const monthDropdownRef = useRef(null);
   const yearDropdownRef = useRef(null);
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0, width: 0 });
@@ -56,12 +68,79 @@ const CustomDatePicker = ({
     }, 10);
   }, [openDropdown]);
 
- // Update viewDate when value changes
+ // Update viewDate & textInput when value changes externally
  useEffect(() => {
  if (value) {
- setViewDate(parseDateStr(value));
+   const parsed = parseDateStr(value);
+   setViewDate(parsed);
+   if (!isInputFocused) {
+     setTextInput(formatDateToDDMMYYYY(parsed));
+   }
+ } else if (!isInputFocused) {
+   setTextInput('');
  }
- }, [value]);
+ }, [value, isInputFocused]);
+
+ const parseTypedDate = (rawStr) => {
+   const s = (rawStr || '').trim();
+   if (!s) return null;
+   let day, month, year;
+   // DD.MM.YYYY | DD/MM/YYYY | DD-MM-YYYY
+   const dmyMatch = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+   // YYYY-MM-DD | YYYY.MM.DD | YYYY/MM/DD
+   const ymdMatch = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
+   if (dmyMatch) {
+     day = parseInt(dmyMatch[1], 10);
+     month = parseInt(dmyMatch[2], 10);
+     year = parseInt(dmyMatch[3], 10);
+   } else if (ymdMatch) {
+     year = parseInt(ymdMatch[1], 10);
+     month = parseInt(ymdMatch[2], 10);
+     day = parseInt(ymdMatch[3], 10);
+   } else {
+     return null;
+   }
+   if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+     return null;
+   }
+   const dt = new Date(year, month - 1, day);
+   if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+     return null;
+   }
+   return dt;
+ };
+
+ const handleTypedDateChange = (rawVal) => {
+   const isDeleting = rawVal.length < textInput.length;
+   let formatted = rawVal.replace(/[^\d./-]/g, '');
+
+   // Otomatik nokta ekleme (sadece rakam girerken, GG.AA.YYYY akışı için)
+   if (!isDeleting && !formatted.includes('/') && !formatted.includes('-')) {
+     const digits = formatted.replace(/\./g, '');
+     if (digits.length <= 8) {
+       if (digits.length > 4) {
+         formatted = `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 8)}`;
+       } else if (digits.length > 2) {
+         formatted = `${digits.slice(0, 2)}.${digits.slice(2, 4)}`;
+       } else if (digits.length === 2 && !formatted.endsWith('.')) {
+         formatted = `${digits}.`;
+       }
+     }
+   }
+
+   setTextInput(formatted);
+
+   if (!formatted.trim()) {
+     onChange('');
+     return;
+   }
+
+   const parsed = parseTypedDate(formatted);
+   if (parsed) {
+     setViewDate(parsed);
+     onChange(formatDateToYYYYMMDD(parsed));
+   }
+ };
 
  const updatePosition = () => {
    if (containerRef.current) {
@@ -131,6 +210,7 @@ const CustomDatePicker = ({
  e.stopPropagation();
  const today = new Date();
  setViewDate(today);
+ setTextInput(formatDateToDDMMYYYY(today));
  const todayStr = formatDateToYYYYMMDD(today);
  onChange(todayStr);
  setIsOpen(false);
@@ -147,6 +227,7 @@ const CustomDatePicker = ({
  const handleSelectDay = (day) => {
  const newDate = new Date(viewYear, viewMonth, day);
  const dateStr = formatDateToYYYYMMDD(newDate);
+ setTextInput(formatDateToDDMMYYYY(newDate));
  onChange(dateStr);
  setIsOpen(false);
  setOpenDropdown(null);
@@ -212,7 +293,8 @@ const CustomDatePicker = ({
  </label>
  )}
 
- {/* Trigger Button */}
+ {/* Trigger Input / Button */}
+ {buttonClassName ? (
  <button
  type="button"
  onClick={(e) => {
@@ -221,7 +303,7 @@ const CustomDatePicker = ({
  setIsOpen(!isOpen);
  if (isOpen) setOpenDropdown(null);
  }}
- className={`w-full flex flex-nowrap items-center justify-between gap-2 transition cursor-pointer min-w-0 overflow-hidden ${buttonClassName || 'px-3 py-2 border rounded-lg text-sm text-slate-900 dark:text-slate-100 h-[38px]'}`}
+ className={`w-full flex flex-nowrap items-center justify-between gap-2 transition cursor-pointer min-w-0 overflow-hidden ${buttonClassName}`}
  >
  <div className="flex items-center gap-2 truncate min-w-0 flex-1 text-left">
  <IconComponent className="w-4 h-4 text-[#2eb82e] shrink-0" />
@@ -229,6 +311,77 @@ const CustomDatePicker = ({
  </div>
  <ChevronRight className={`w-4 h-4 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90 text-[#2eb82e]' : 'text-slate-400'}`} />
  </button>
+ ) : (
+ <div
+ onClick={(e) => {
+ e.stopPropagation();
+ if (!isOpen) updatePosition();
+ setIsOpen(true);
+ if (inputRef.current) inputRef.current.focus();
+ }}
+ className="w-full flex flex-nowrap items-center justify-between gap-2 transition min-w-0 overflow-hidden px-3 py-2 border rounded-lg text-sm text-slate-900 dark:text-slate-100 h-[38px] cursor-text neo-input"
+ >
+ <button
+ type="button"
+ onClick={(e) => {
+ e.stopPropagation();
+ if (!isOpen) updatePosition();
+ setIsOpen(prev => !prev);
+ if (isOpen) setOpenDropdown(null);
+ }}
+ className="shrink-0 cursor-pointer"
+ title="Takvimi Aç / Kapat"
+ >
+ <IconComponent className="w-4 h-4 text-[#2eb82e]" />
+ </button>
+ <input
+ ref={inputRef}
+ type="text"
+ inputMode="numeric"
+ value={isInputFocused ? textInput : (value && selectedDate ? `${prefix}${getFormattedDisplay()}` : '')}
+ onFocus={() => {
+ setIsInputFocused(true);
+ setTextInput(selectedDate ? formatDateToDDMMYYYY(selectedDate) : '');
+ if (!isOpen) {
+ updatePosition();
+ setIsOpen(true);
+ }
+ }}
+ onBlur={() => {
+ setIsInputFocused(false);
+ setTextInput(selectedDate ? formatDateToDDMMYYYY(selectedDate) : '');
+ }}
+ onChange={(e) => handleTypedDateChange(e.target.value)}
+ onKeyDown={(e) => {
+ if (e.key === 'Enter') {
+ e.preventDefault();
+ setIsOpen(false);
+ setOpenDropdown(null);
+ e.currentTarget.blur();
+ } else if (e.key === 'Escape') {
+ setIsOpen(false);
+ setOpenDropdown(null);
+ e.currentTarget.blur();
+ }
+ }}
+ placeholder={isInputFocused ? 'GG.AA.YYYY (örn: 15.05.2015)' : placeholder}
+ className="w-full min-w-0 flex-1 bg-transparent outline-none text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 truncate"
+ />
+ <button
+ type="button"
+ onClick={(e) => {
+ e.stopPropagation();
+ if (!isOpen) updatePosition();
+ setIsOpen(prev => !prev);
+ if (isOpen) setOpenDropdown(null);
+ }}
+ className="shrink-0 cursor-pointer"
+ title="Takvimi Aç / Kapat"
+ >
+ <ChevronRight className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-90 text-[#2eb82e]' : 'text-slate-400'}`} />
+ </button>
+ </div>
+ )}
 
  {/* STANDARD SIZE POPUP CALENDAR MODAL */}
  {isOpen && createPortal(
@@ -241,6 +394,28 @@ const CustomDatePicker = ({
    transitionProperty: 'opacity, transform'
  }}
  >
+  {/* Klavyeden Hızlı Tarih Girişi */}
+  <div className="mb-3">
+    <input
+      type="text"
+      inputMode="numeric"
+      value={textInput}
+      onChange={(e) => handleTypedDateChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          setIsOpen(false);
+          setOpenDropdown(null);
+        } else if (e.key === 'Escape') {
+          setIsOpen(false);
+          setOpenDropdown(null);
+        }
+      }}
+      placeholder="Tarih yazın: GG.AA.YYYY"
+      className="w-full px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-600/60 focus:border-emerald-500 text-xs font-semibold text-slate-100 placeholder-slate-400 outline-none transition"
+    />
+  </div>
+
   {/* Header Bar */}
   <div className="flex justify-between items-center border-b border-slate-700/50 pb-3 mb-4">
     <div className="flex items-center gap-2 relative">

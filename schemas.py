@@ -91,6 +91,7 @@ class OgrenciBase(BaseModel):
     eposta: Optional[str] = None
     adres: Optional[str] = None
     meslek: Optional[str] = None
+    notlar: Optional[str] = None
     dogum_tarihi: Optional[str] = None
     durum: Optional[str] = "Aktif"
     
@@ -105,6 +106,12 @@ class OgrenciBase(BaseModel):
     baba_telefon: Optional[str] = None
     baba_eposta: Optional[str] = None
     baba_meslek: Optional[str] = None
+    diger_isim: Optional[str] = None
+    diger_yakinlik: Optional[str] = None
+    diger_tc: Optional[str] = None
+    diger_telefon: Optional[str] = None
+    diger_eposta: Optional[str] = None
+    diger_meslek: Optional[str] = None
     birincil_veli: Optional[str] = "Kendisi"
 
 class OgrenciCreate(OgrenciBase):
@@ -119,6 +126,7 @@ class OgrenciUpdate(BaseModel):
     eposta: Optional[str] = None
     adres: Optional[str] = None
     meslek: Optional[str] = None
+    notlar: Optional[str] = None
     dogum_tarihi: Optional[str] = None
     durum: Optional[str] = None
     
@@ -133,6 +141,13 @@ class OgrenciUpdate(BaseModel):
     baba_telefon: Optional[str] = None
     baba_eposta: Optional[str] = None
     baba_meslek: Optional[str] = None
+    
+    diger_isim: Optional[str] = None
+    diger_yakinlik: Optional[str] = None
+    diger_tc: Optional[str] = None
+    diger_telefon: Optional[str] = None
+    diger_eposta: Optional[str] = None
+    diger_meslek: Optional[str] = None
     
     birincil_veli: Optional[str] = None
 
@@ -239,6 +254,12 @@ class OnKayitResponse(OnKayitBase):
 # ==================== AKADEMİ SCHEMAS ====================
 class AkademiBase(BaseModel):
     name: str
+
+class AkademiPublicResponse(BaseModel):
+    id: int
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
 
 class AkademiCreate(AkademiBase):
     pass

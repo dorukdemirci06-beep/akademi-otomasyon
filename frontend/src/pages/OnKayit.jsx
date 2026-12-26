@@ -23,6 +23,9 @@ import {
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
 import CustomDatePicker from '../components/CustomDatePicker';
+import { capitalizeTurkishWords } from '../utils/formatters';
+
+const ONKAYIT_NAME_FIELDS = new Set(['ogrenci_adi', 'ogrenci_soyadi', 'veli_adi', 'veli_soyadi', 'isim', 'soyisim', 'anne_isim', 'baba_isim', 'diger_isim', 'diger_yakinlik']);
 import { 
  getOnKayitlar, 
  createOnKayit,
@@ -193,7 +196,8 @@ const OnKayit = () => {
 
  const handleEditInputChange = (e) => {
  const { name, value } = e.target;
- setEditFormData((prev) => ({ ...prev, [name]: value }));
+ const finalVal = ONKAYIT_NAME_FIELDS.has(name) ? capitalizeTurkishWords(value) : value;
+ setEditFormData((prev) => ({ ...prev, [name]: finalVal }));
  };
 
  const handleEditSubmit = async (e) => {
@@ -230,6 +234,7 @@ const OnKayit = () => {
  telefon: '',
  eposta: '',
  adres: '',
+ notlar: '',
  sinif_adi: '',
  bakiye: 0.0,
  dogum_tarihi: '',
@@ -244,6 +249,12 @@ const OnKayit = () => {
  baba_telefon: '',
  baba_eposta: '',
  baba_meslek: '',
+ diger_isim: '',
+ diger_yakinlik: '',
+ diger_tc: '',
+ diger_telefon: '',
+ diger_eposta: '',
+ diger_meslek: '',
  });
 
  useEffect(() => {
@@ -283,7 +294,8 @@ const OnKayit = () => {
 
  const handleInputChange = (e) => {
  const { name, value } = e.target;
- setFormData((prev) => ({ ...prev, [name]: value }));
+ const finalVal = ONKAYIT_NAME_FIELDS.has(name) ? capitalizeTurkishWords(value) : value;
+ setFormData((prev) => ({ ...prev, [name]: finalVal }));
  };
 
  const handleSubmit = async (e) => {
@@ -386,6 +398,7 @@ const OnKayit = () => {
  telefon: item.telefon || '',
  eposta: '',
  adres: '',
+ notlar: item.notlar || '',
  sinif_adi: matchedSinif ? matchedSinif.sinif_adi : '',
  bakiye: 0.0,
  dogum_tarihi: item.dogum_tarihi || '',
@@ -402,6 +415,12 @@ const OnKayit = () => {
  baba_telefon: '',
  baba_eposta: '',
  baba_meslek: '',
+ diger_isim: '',
+ diger_yakinlik: '',
+ diger_tc: '',
+ diger_telefon: '',
+ diger_eposta: '',
+ diger_meslek: '',
  });
 
  setShowConvertModal(true);
@@ -443,7 +462,8 @@ const OnKayit = () => {
 
  const handleConvertInputChange = (e) => {
  const { name, value } = e.target;
- setConvertFormData((prev) => ({ ...prev, [name]: value }));
+ const finalVal = ONKAYIT_NAME_FIELDS.has(name) ? capitalizeTurkishWords(value) : value;
+ setConvertFormData((prev) => ({ ...prev, [name]: finalVal }));
  };
 
  const handleConvertSubmit = async (e) => {
@@ -1466,19 +1486,20 @@ const OnKayit = () => {
 
  </div>
 
- {/* 3. İletişim Kurulacak Kişi / Birincil Veli */}
- <div className="p-4 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50">
- <h3 className="text-[13px] font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-1.5">
+ {/* 3. İletişim Kurulacak Kişi / Birincil Veli & Kayıt Notu */}
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+ <div className="p-4 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 space-y-3">
+ <h3 className="text-[13px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
  <MessageCircle className="w-3.5 h-3.5 text-[#2eb82e]" />
  <span>3. İletişim Kurulacak Kişi (Birincil Veli)</span>
  </h3>
- <div className="flex bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-full w-fit gap-0.5">
- {['Kendisi', 'Anne', 'Baba'].map(option => (
+ <div className="flex flex-wrap bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-2xl w-fit gap-0.5">
+ {['Kendisi', 'Anne', 'Baba', 'Diğer'].map(option => (
  <button
  key={option}
  type="button"
  onClick={() => handleConvertInputChange({ target: { name: 'birincil_veli', value: option } })}
- className={`px-6 py-1.5 rounded-lg text-[13px] font-bold transition-all duration-200 cursor-pointer ${
+ className={`px-4 py-1.5 rounded-xl text-[13px] font-bold transition-all duration-200 cursor-pointer ${
  (convertFormData.birincil_veli || 'Kendisi') === option 
  ? 'bg-white dark:bg-slate-800 text-[#2eb82e] shadow-sm ring-1 ring-slate-200/50 dark:ring-slate-700/50' 
  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800/30'
@@ -1487,6 +1508,29 @@ const OnKayit = () => {
  {option}
  </button>
  ))}
+ </div>
+ {(convertFormData.birincil_veli === 'Diğer' || convertFormData.diger_isim || convertFormData.diger_telefon) && (
+ <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+ <input type="text" name="diger_isim" value={convertFormData.diger_isim || ''} onChange={handleConvertInputChange} placeholder="Diğer Kişi Adı Soyadı" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ <input type="text" name="diger_yakinlik" value={convertFormData.diger_yakinlik || ''} onChange={handleConvertInputChange} placeholder="Yakınlık (Teyze, Dayı vb.)" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ <input type="text" name="diger_telefon" value={convertFormData.diger_telefon || ''} onChange={handleConvertInputChange} placeholder="Telefon" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ <input type="text" name="diger_meslek" value={convertFormData.diger_meslek || ''} onChange={handleConvertInputChange} placeholder="Meslek (Opsiyonel)" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ <input type="text" name="diger_tc" value={convertFormData.diger_tc || ''} onChange={handleConvertInputChange} maxLength="11" placeholder="TC Kimlik No (Opsiyonel)" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ <input type="email" name="diger_eposta" value={convertFormData.diger_eposta || ''} onChange={handleConvertInputChange} placeholder="E-Posta (Opsiyonel)" className="w-full px-3 py-1.5 neo-input rounded-full text-xs text-slate-900 dark:text-slate-100 outline-none" />
+ </div>
+ )}
+ </div>
+
+ <div className="p-4 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50">
+ <label className="block text-[13px] font-bold text-slate-700 dark:text-slate-300 mb-2">Kayıt Notu (Ön Kayıttan Aktarılır)</label>
+ <textarea
+ name="notlar"
+ rows="2"
+ value={convertFormData.notlar || ''}
+ onChange={handleConvertInputChange}
+ placeholder="Öğrenci ile ilgili özel notlar..."
+ className="w-full px-3.5 py-2 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input"
+ />
  </div>
  </div>
 

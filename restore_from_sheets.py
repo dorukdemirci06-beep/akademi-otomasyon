@@ -112,7 +112,12 @@ process_sheet("Öğrenciler", Ogrenci, lambda r: Ogrenci(
     anne_telefon=safe_col(r, 15) or None,
     baba_isim=safe_col(r, 16) or None,
     baba_meslek=safe_col(r, 17) or None,
-    baba_telefon=safe_col(r, 18) or None
+    baba_telefon=safe_col(r, 18) or None,
+    notlar=safe_col(r, 19) or None,
+    diger_isim=safe_col(r, 20) or None,
+    diger_yakinlik=safe_col(r, 21) or None,
+    diger_meslek=safe_col(r, 22) or None,
+    diger_telefon=safe_col(r, 23) or None
 ))
 
 # 4. Öğrenci Ders Kayıtları (Aktif Kontenjan & Kalan Ders Hakları)

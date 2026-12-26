@@ -11,3 +11,12 @@ export const formatTL = (val) => {
     maximumFractionDigits: 2
   });
 };
+
+/**
+ * Capitalizes the first letter of each word using Turkish locale rules (i -> İ, ı -> I)
+ * while preserving spaces and existing subsequent casing while typing.
+ */
+export const capitalizeTurkishWords = (val) => {
+  if (!val || typeof val !== 'string') return val || '';
+  return val.replace(/(^|\s+)(\S)/gu, (_, space, firstChar) => `${space}${firstChar.toLocaleUpperCase('tr-TR')}`);
+};

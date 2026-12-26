@@ -336,11 +336,14 @@ export const deleteOnKayit = (id) => API.delete(`/on-kayitlar/${id}`);
 export const sendBulkWhatsAppMessage = (data) => API.post('/whatsapp/toplu-gonder', data);
 
 // Akademi Endpointleri
+const setupPinConfig = (pin) => (pin ? { headers: { 'X-Setup-Pin': pin } } : {});
+export const verifySetupPin = (pin) => API.post('/api/setup/verify-pin', { pin });
+export const setupQuickLogin = (akademiAdi, pin) => API.post('/api/setup/quick-login', { akademi_adi: akademiAdi }, setupPinConfig(pin));
 export const getAkademiler = (bypass = false) => withCache('/akademiler/', () => API.get('/akademiler/'), bypass);
-export const getAkademilerDetayli = (bypass = false) => withCache('/akademiler/detayli', () => API.get('/akademiler/detayli'), bypass);
-export const kurAkademi = (data) => API.post('/akademiler/kurulum', data);
-export const updateAkademiMaintenance = (id, data) => API.put(`/akademiler/${id}/maintenance`, data);
-export const deleteAkademi = (id) => API.delete(`/akademiler/${id}`);
+export const getAkademilerDetayli = (pin, bypass = false) => API.get('/akademiler/detayli', setupPinConfig(pin));
+export const kurAkademi = (data, pin) => API.post('/akademiler/kurulum', data, setupPinConfig(pin));
+export const updateAkademiMaintenance = (id, data, pin) => API.put(`/akademiler/${id}/maintenance`, data, setupPinConfig(pin));
+export const deleteAkademi = (id, pin) => API.delete(`/akademiler/${id}`, setupPinConfig(pin));
 export const getAkademiAyarlar = (bypass = false) => withCache('/akademiler/ayarlar', () => API.get('/akademiler/ayarlar'), bypass);
 export const getPendingAutomations = () => API.get('/akademiler/ayarlar/pending-automations');
 export const updateAkademiAyarlar = (data) => API.put('/akademiler/ayarlar', data);
@@ -403,4 +406,4 @@ export const triggerSetupBackup = (pin) => API.post('/api/backup/setup_pin', { p
 
 export default API;
 
-export const updateSystemMaintenance = (data) => API.put('/system/maintenance/global', data);
+export const updateSystemMaintenance = (data, pin) => API.put('/system/maintenance/global', data, setupPinConfig(pin));

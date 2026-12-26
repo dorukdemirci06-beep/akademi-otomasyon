@@ -1,9 +1,10 @@
 import os
+import hmac
 # Force uvicorn reload
 from datetime import datetime, timedelta
 from typing import List, Optional
 from pydantic import BaseModel
-from fastapi import FastAPI, Depends, HTTPException, status, Query, Body, Request, BackgroundTasks
+from fastapi import FastAPI, Depends, HTTPException, status, Query, Body, Request, BackgroundTasks, Header
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -94,10 +95,9 @@ async def global_exception_handler(request: Request, exc: Exception):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
-    allow_origin_regex=".*",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Setup-Pin"],
 )
 
 # Veritabanı oturum yönetimi (Session)
@@ -107,6 +107,17 @@ def get_db():
         yield db
     finally:
         db.close()
+
+def verify_setup_pin(x_setup_pin: Optional[str] = Header(None, alias="X-Setup-Pin")) -> str:
+    expected = (settings.SETUP_PIN or "").strip()
+    provided = (x_setup_pin or "").strip()
+    if not expected or not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Kurulum yetkili şifresi hatalı veya eksik."
+        )
+    return provided
+
 
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
@@ -175,6 +186,14 @@ def ensure_schema_columns():
     try:
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS meslek VARCHAR;"))
+            if engine.dialect.name == "sqlite":
+                ogr_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(ogrenciler)")).fetchall()]
+                for col_name in ("notlar", "diger_isim", "diger_yakinlik", "diger_tc", "diger_telefon", "diger_eposta", "diger_meslek"):
+                    if col_name not in ogr_cols:
+                        conn.execute(text(f"ALTER TABLE ogrenciler ADD COLUMN {col_name} VARCHAR;"))
+            else:
+                for col_name in ("notlar", "diger_isim", "diger_yakinlik", "diger_tc", "diger_telefon", "diger_eposta", "diger_meslek"):
+                    conn.execute(text(f"ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS {col_name} VARCHAR;"))
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS dogum_tarihi VARCHAR;"))
             conn.execute(text("ALTER TABLE ogrenciler ADD COLUMN IF NOT EXISTS birincil_veli VARCHAR DEFAULT 'Kendisi';"))
             conn.execute(text("ALTER TABLE on_kayitlar ADD COLUMN IF NOT EXISTS ogrenci_meslek VARCHAR;"))
@@ -222,7 +241,9 @@ def get_effective_student_phone(ogrenci: models.Ogrenci) -> Optional[str]:
         return ogrenci.anne_telefon.strip()
     if birincil == "Baba" and ogrenci.baba_telefon and ogrenci.baba_telefon.strip():
         return ogrenci.baba_telefon.strip()
-    for tel in (ogrenci.telefon, ogrenci.anne_telefon, ogrenci.baba_telefon):
+    if birincil == "Diğer" and getattr(ogrenci, "diger_telefon", None) and ogrenci.diger_telefon.strip():
+        return ogrenci.diger_telefon.strip()
+    for tel in (ogrenci.telefon, ogrenci.anne_telefon, ogrenci.baba_telefon, getattr(ogrenci, "diger_telefon", None)):
         if tel and tel.strip():
             return tel.strip()
     return None
@@ -291,6 +312,7 @@ def create_ogrenci(
     tc = ogrenci.tc.strip() if ogrenci.tc and ogrenci.tc.strip() else None
     adres = ogrenci.adres.strip() if ogrenci.adres and ogrenci.adres.strip() else None
     meslek = ogrenci.meslek.strip() if getattr(ogrenci, "meslek", None) and ogrenci.meslek.strip() else None
+    notlar = ogrenci.notlar.strip() if getattr(ogrenci, "notlar", None) and ogrenci.notlar.strip() else None
 
     anne_isim = ogrenci.anne_isim.strip() if ogrenci.anne_isim and ogrenci.anne_isim.strip() else None
     anne_tc = ogrenci.anne_tc.strip() if ogrenci.anne_tc and ogrenci.anne_tc.strip() else None
@@ -305,6 +327,13 @@ def create_ogrenci(
     baba_telefon = ogrenci.baba_telefon.strip() if ogrenci.baba_telefon and ogrenci.baba_telefon.strip() else None
     baba_eposta = ogrenci.baba_eposta.strip() if ogrenci.baba_eposta and ogrenci.baba_eposta.strip() else None
     baba_meslek = ogrenci.baba_meslek.strip() if ogrenci.baba_meslek and ogrenci.baba_meslek.strip() else None
+
+    diger_isim = ogrenci.diger_isim.strip() if getattr(ogrenci, "diger_isim", None) and ogrenci.diger_isim.strip() else None
+    diger_yakinlik = ogrenci.diger_yakinlik.strip() if getattr(ogrenci, "diger_yakinlik", None) and ogrenci.diger_yakinlik.strip() else None
+    diger_tc = ogrenci.diger_tc.strip() if getattr(ogrenci, "diger_tc", None) and ogrenci.diger_tc.strip() else None
+    diger_telefon = ogrenci.diger_telefon.strip() if getattr(ogrenci, "diger_telefon", None) and ogrenci.diger_telefon.strip() else None
+    diger_eposta = ogrenci.diger_eposta.strip() if getattr(ogrenci, "diger_eposta", None) and ogrenci.diger_eposta.strip() else None
+    diger_meslek = ogrenci.diger_meslek.strip() if getattr(ogrenci, "diger_meslek", None) and ogrenci.diger_meslek.strip() else None
 
     # Sınıf kontrolü (seçilen var olan sınıfı veritabanında bul)
     aktif_akademi = current_user.akademi_adi or "Test1"
@@ -326,6 +355,7 @@ def create_ogrenci(
         eposta=eposta,
         adres=adres,
         meslek=meslek,
+        notlar=notlar,
         anne_isim=anne_isim,
         anne_tc=anne_tc,
         anne_telefon=anne_telefon,
@@ -336,6 +366,12 @@ def create_ogrenci(
         baba_telefon=baba_telefon,
         baba_eposta=baba_eposta,
         baba_meslek=baba_meslek,
+        diger_isim=diger_isim,
+        diger_yakinlik=diger_yakinlik,
+        diger_tc=diger_tc,
+        diger_telefon=diger_telefon,
+        diger_eposta=diger_eposta,
+        diger_meslek=diger_meslek,
         birincil_veli=ogrenci.birincil_veli or "Kendisi",
         dogum_tarihi=dogum_tarihi,
         bakiye=ogrenci.bakiye,
@@ -447,7 +483,10 @@ def update_ogrenci_durum(
     if not target_durum:
         target_durum = "Pasif"
 
-    ogrenci = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id).first()
+    q = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Ogrenci.akademi_adi == current_user.akademi_adi)
+    ogrenci = q.first()
     if not ogrenci:
         raise HTTPException(status_code=404, detail="Öğrenci bulunamadı.")
 
@@ -485,7 +524,10 @@ def get_ogrenci_by_id(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    ogrenci = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id).first()
+    q = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Ogrenci.akademi_adi == current_user.akademi_adi)
+    ogrenci = q.first()
     if not ogrenci:
         raise HTTPException(status_code=404, detail="Öğrenci bulunamadı.")
     return ogrenci
@@ -497,7 +539,10 @@ def delete_ogrenci(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    ogrenci = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id).first()
+    q = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Ogrenci.akademi_adi == current_user.akademi_adi)
+    ogrenci = q.first()
     if not ogrenci:
         raise HTTPException(status_code=404, detail="Öğrenci bulunamadı.")
 
@@ -517,7 +562,10 @@ def get_ogrenci_siniflar(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    ogrenci = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id).first()
+    q = db.query(models.Ogrenci).filter(models.Ogrenci.id == ogrenci_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Ogrenci.akademi_adi == current_user.akademi_adi)
+    ogrenci = q.first()
     if not ogrenci:
         raise HTTPException(status_code=404, detail="Öğrenci bulunamadı.")
 
@@ -1111,7 +1159,10 @@ def get_sinif_ogrencileri(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    sinif = db.query(models.Sinif).filter(models.Sinif.id == sinif_id).first()
+    q = db.query(models.Sinif).filter(models.Sinif.id == sinif_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
+    sinif = q.first()
     if not sinif:
         raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
 
@@ -1149,7 +1200,10 @@ def delete_sinif(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    sinif = db.query(models.Sinif).filter(models.Sinif.id == sinif_id).first()
+    q = db.query(models.Sinif).filter(models.Sinif.id == sinif_id)
+    if current_user.akademi_adi:
+        q = q.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
+    sinif = q.first()
     if not sinif:
         raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
 
@@ -1490,8 +1544,11 @@ def odeme_geri_al(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    odeme = db.query(models.Odeme).filter(models.Odeme.id == odeme_id).first()
+    odeme = db.query(models.Odeme).options(joinedload(models.Odeme.ogrenci)).filter(models.Odeme.id == odeme_id).first()
     if not odeme:
+        raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
+    odeme_ak = (odeme.ogrenci.akademi_adi if odeme.ogrenci else None) or odeme.akademi_adi
+    if current_user.akademi_adi and odeme_ak and odeme_ak != current_user.akademi_adi:
         raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
 
     if odeme.durum == "Ödendi":
@@ -1515,8 +1572,11 @@ def update_odeme(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    odeme = db.query(models.Odeme).filter(models.Odeme.id == odeme_id).first()
+    odeme = db.query(models.Odeme).options(joinedload(models.Odeme.ogrenci)).filter(models.Odeme.id == odeme_id).first()
     if not odeme:
+        raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
+    odeme_ak = (odeme.ogrenci.akademi_adi if odeme.ogrenci else None) or odeme.akademi_adi
+    if current_user.akademi_adi and odeme_ak and odeme_ak != current_user.akademi_adi:
         raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
 
     if odeme_update.tutar is not None:
@@ -1556,8 +1616,11 @@ def delete_odeme(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    odeme = db.query(models.Odeme).filter(models.Odeme.id == odeme_id).first()
+    odeme = db.query(models.Odeme).options(joinedload(models.Odeme.ogrenci)).filter(models.Odeme.id == odeme_id).first()
     if not odeme:
+        raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
+    odeme_ak = (odeme.ogrenci.akademi_adi if odeme.ogrenci else None) or odeme.akademi_adi
+    if current_user.akademi_adi and odeme_ak and odeme_ak != current_user.akademi_adi:
         raise HTTPException(status_code=404, detail="Ödeme kaydı bulunamadı.")
 
     if odeme.durum == "Ödendi":
@@ -1661,12 +1724,15 @@ def delete_on_kayit(
 
 
 # ==================== AKADEMİ ENDPOINTLERİ ====================
-@app.get("/akademiler/", response_model=List[schemas.AkademiResponse])
+@app.get("/akademiler/", response_model=List[schemas.AkademiPublicResponse])
 def get_akademiler(db: Session = Depends(get_db)):
     return db.query(models.Akademi).order_by(models.Akademi.id.asc()).all()
 
 @app.get("/akademiler/detayli")
-def get_akademiler_detayli(db: Session = Depends(get_db)):
+def get_akademiler_detayli(
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
     akademiler = db.query(models.Akademi).order_by(models.Akademi.id.asc()).all()
     all_users = db.query(models.Kullanici).all()
     result = []
@@ -1687,7 +1753,12 @@ def get_akademiler_detayli(db: Session = Depends(get_db)):
     return result
 
 @app.put('/akademiler/{akademi_id}/maintenance')
-def update_akademi_maintenance(akademi_id: int, ayarlar: schemas.AkademiUpdate, db: Session = Depends(get_db)):
+def update_akademi_maintenance(
+    akademi_id: int,
+    ayarlar: schemas.AkademiUpdate,
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
     akademi = db.query(models.Akademi).filter(models.Akademi.id == akademi_id).first()
     if not akademi:
         raise HTTPException(status_code=404, detail='Akademi bulunamadı.')
@@ -1704,7 +1775,11 @@ def update_akademi_maintenance(akademi_id: int, ayarlar: schemas.AkademiUpdate, 
     return akademi
 
 @app.delete('/akademiler/{akademi_id}', status_code=status.HTTP_204_NO_CONTENT)
-def delete_akademi(akademi_id: int, db: Session = Depends(get_db)):
+def delete_akademi(
+    akademi_id: int,
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
     ak = db.query(models.Akademi).filter(models.Akademi.id == akademi_id).first()
     if not ak:
         raise HTTPException(status_code=404, detail="Akademi bulunamadı.")
@@ -1802,7 +1877,11 @@ def create_akademi(
     return yeni_ak
 
 @app.post("/akademiler/kurulum", response_model=schemas.TokenResponse, status_code=status.HTTP_201_CREATED)
-def kurulum_akademi(data: schemas.AkademiKurulumCreate, db: Session = Depends(get_db)):
+def kurulum_akademi(
+    data: schemas.AkademiKurulumCreate,
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
     ak_name = data.akademi_adi.strip()
     k_name = data.kullanici_adi.strip()
     if not ak_name or not k_name or not data.sifre.strip():
@@ -1846,15 +1925,18 @@ def kurulum_akademi(data: schemas.AkademiKurulumCreate, db: Session = Depends(ge
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Kurulum sırasında veritabanı hatası: {str(e)}")
 
-    # 3. Otomatik JWT Access Token üret
-    access_token = create_access_token(data={
+    # 3. Otomatik JWT Access & Refresh Token üret
+    token_payload = {
         "sub": yeni_user.kullanici_adi, 
         "rol": yeni_user.rol,
         "akademi_adi": ak_name
-    })
+    }
+    access_token = create_access_token(data=token_payload)
+    refresh_token = create_refresh_token(data=token_payload)
 
     return {
         "access_token": access_token,
+        "refresh_token": refresh_token,
         "token_type": "bearer",
         "user": yeni_user
     }
@@ -2833,8 +2915,10 @@ def delete_ders_programi(
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
-    ders = db.query(models.DersProgrami).filter(models.DersProgrami.id == ders_id).first()
+    ders = db.query(models.DersProgrami).options(joinedload(models.DersProgrami.sinif)).filter(models.DersProgrami.id == ders_id).first()
     if not ders:
+        raise HTTPException(status_code=404, detail="Ders bulunamadı.")
+    if current_user.akademi_adi and ders.sinif and ders.sinif.akademi_adi != current_user.akademi_adi:
         raise HTTPException(status_code=404, detail="Ders bulunamadı.")
     db.delete(ders)
     db.commit()
@@ -3298,6 +3382,8 @@ def background_send_whatsapp_messages(akademi_adi: str, request: schemas.WhatsAp
                 phone = ogrenci.anne_telefon
             elif ogrenci.birincil_veli == "Baba" and ogrenci.baba_telefon:
                 phone = ogrenci.baba_telefon
+            elif ogrenci.birincil_veli == "Diğer" and getattr(ogrenci, "diger_telefon", None):
+                phone = ogrenci.diger_telefon
             
             if phone:
                 try:
@@ -3363,6 +3449,7 @@ def sezon_sonu_devri(
                 "id": o.id, "isim": o.isim, "soyisim": o.soyisim, "tc": o.tc,
                 "dogum_tarihi": getattr(o, "dogum_tarihi", None),
                 "meslek": getattr(o, "meslek", None),
+                "notlar": getattr(o, "notlar", None),
                 "birincil_veli": getattr(o, "birincil_veli", "Kendisi"),
                 "telefon": o.telefon, "eposta": getattr(o, "eposta", None),
                 "durum": getattr(o, "durum", "Aktif"),
@@ -3373,6 +3460,10 @@ def sezon_sonu_devri(
                 "baba_isim": getattr(o, "baba_isim", None),
                 "baba_meslek": getattr(o, "baba_meslek", None),
                 "baba_telefon": getattr(o, "baba_telefon", None),
+                "diger_isim": getattr(o, "diger_isim", None),
+                "diger_yakinlik": getattr(o, "diger_yakinlik", None),
+                "diger_meslek": getattr(o, "diger_meslek", None),
+                "diger_telefon": getattr(o, "diger_telefon", None),
             } for o in ogrenciler
         ],
         "sinif_kategorileri": [
@@ -3486,9 +3577,60 @@ def get_sezon_detay(
 class SetupPinRequest(BaseModel):
     pin: str
 
+class SetupQuickLoginRequest(BaseModel):
+    akademi_adi: str
+
+@app.post("/api/setup/verify-pin")
+@limiter.limit("5/minute")
+def verify_setup_pin_endpoint(request: Request, data: SetupPinRequest):
+    expected = (settings.SETUP_PIN or "").strip()
+    provided = (data.pin or "").strip()
+    if not expected or not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Kurulum yetkili şifresi hatalı! Erişim engellendi.")
+    return {"valid": True}
+
+@app.post("/api/setup/quick-login", response_model=schemas.TokenResponse)
+@limiter.limit("10/minute")
+def setup_quick_login(
+    request: Request,
+    data: SetupQuickLoginRequest,
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
+    ak_name = (data.akademi_adi or "").strip()
+    if not ak_name:
+        raise HTTPException(status_code=400, detail="Akademi adı zorunludur.")
+    ak = db.query(models.Akademi).filter(models.Akademi.name == ak_name).first()
+    if not ak:
+        raise HTTPException(status_code=404, detail="Akademi bulunamadı.")
+    super_admin = db.query(models.Kullanici).filter(models.Kullanici.kullanici_adi == "doruk").first()
+    if not super_admin:
+        raise HTTPException(status_code=404, detail="Süper yönetici hesabı bulunamadı.")
+
+    super_admin.akademi_adi = ak_name
+    db.commit()
+    db.refresh(super_admin)
+
+    token_data = {
+        "sub": super_admin.kullanici_adi,
+        "rol": super_admin.rol,
+        "akademi_adi": ak_name
+    }
+    access_token = create_access_token(data=token_data)
+    refresh_token = create_refresh_token(data=token_data)
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "user": super_admin
+    }
+
 @app.post("/api/backup/setup_pin")
-def manual_backup_setup(data: SetupPinRequest):
-    if data.pin != "8907":
+@limiter.limit("5/minute")
+def manual_backup_setup(request: Request, data: SetupPinRequest):
+    expected = (settings.SETUP_PIN or "").strip()
+    provided = (data.pin or "").strip()
+    if not expected or not provided or not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=403, detail="Yetkisiz erişim")
     try:
         backup_all_to_sheets(raise_on_error=True)
@@ -3693,7 +3835,11 @@ def sezon_geri_al(
 
 
 @app.put("/system/maintenance/global")
-def update_system_maintenance_global(request: schemas.AkademiUpdate, db: Session = Depends(get_db)):
+def update_system_maintenance_global(
+    request: schemas.AkademiUpdate,
+    db: Session = Depends(get_db),
+    _pin: str = Depends(verify_setup_pin)
+):
     akademiler = db.query(models.Akademi).all()
     for ak in akademiler:
         ak.is_maintenance_mode = request.is_maintenance_mode
