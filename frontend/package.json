@@ -33,7 +33,7 @@
   "overrides": {
     "follow-redirects": "^1.16.3",
     "form-data": "^4.0.7",
-    "glob": "^15.0.12",
+    "glob": "^15.0.15",
     "minimatch": "^11.0.10",
     "terser": "^5.51.4"
   }
