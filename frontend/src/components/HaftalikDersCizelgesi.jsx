@@ -3,8 +3,8 @@ import { Calendar, Minimize2, Maximize2, Trash2, Clock, User, MapPin, LayoutGrid
 
 export const GUNLER = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const GUN_KISA = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-const COMPACT_HOUR_HEIGHT = 84; // normal 7-gün görünüm (px/saat)
-const EXPANDED_HOUR_HEIGHT = 128; // genişletilmiş görünüm (dikeyde de büyür, px/saat)
+const COMPACT_HOUR_HEIGHT = 90; // normal 7-gün görünüm (px/saat)
+const EXPANDED_HOUR_HEIGHT = 136; // genişletilmiş görünüm (dikeyde de büyür, px/saat)
 
 const getTodayGun = (dateObj = new Date()) => {
   const jsDay = dateObj.getDay(); // 0=Pazar, 1=Pazartesi ... 6=Cumartesi
@@ -72,9 +72,9 @@ const getTimelineCardStyle = (renk) => {
 };
 
 /**
- * Google Takvim benzeri aralık-çakışma yerleşim algoritması.
- * Çakışmayan dersler %100 genişlik alır; kısmen çakışanlar kendi gerçek saatlerinde
- * kademeli olarak yan yana sütunlara yerleşir.
+ * Gün boyu sabit şeritli (track-first) yerleşim algoritması.
+ * - Aynı derslik / dal / öğretmen grubundaki dersler gün boyunca AYNI dikey sütunda kalır (sağa-sola kaymaz).
+ * - Gün içinde en fazla kaç sütun gerekiyorsa (örn. 3) o günün tüm dersleri aynı sütun genişliğini (1/3) korur.
  */
 const layoutDayEvents = (lessons) => {
   const normalized = lessons
@@ -82,73 +82,117 @@ const layoutDayEvents = (lessons) => {
       const startMin = parseTimeToMinutes(ders.baslangic_saati, 10 * 60);
       const rawEnd = parseTimeToMinutes(ders.bitis_saati, startMin + 60);
       const endMin = rawEnd > startMin ? rawEnd : startMin + 60;
-      return { ders, startMin, endMin };
+      const trackKey = (
+        ders.derslik_adi ||
+        ders.kategori ||
+        ders.ogretmen_adi ||
+        '__genel__'
+      )
+        .trim()
+        .toLowerCase();
+      return { ders, startMin, endMin, trackKey };
     })
     .sort((a, b) => a.startMin - b.startMin || (b.endMin - b.startMin) - (a.endMin - a.startMin));
 
-  // 1. Bağlantılı çakışma kümelerine ayır
-  const clusters = [];
-  let currentCluster = [];
-  let clusterEnd = -1;
+  if (normalized.length === 0) return [];
 
+  // Dersliği boş olan ama öğretmeni mevcut bir derslik grubuyla eşleşen dersleri aynı şeride bağla
+  const teacherToTrack = {};
   for (const item of normalized) {
-    if (currentCluster.length === 0 || item.startMin < clusterEnd) {
-      currentCluster.push(item);
-      if (item.endMin > clusterEnd) clusterEnd = item.endMin;
-    } else {
-      clusters.push(currentCluster);
-      currentCluster = [item];
-      clusterEnd = item.endMin;
+    if (item.ders.derslik_adi && item.ders.ogretmen_adi) {
+      const tKey = item.ders.ogretmen_adi.trim().toLowerCase();
+      if (!teacherToTrack[tKey]) teacherToTrack[tKey] = item.trackKey;
     }
   }
-  if (currentCluster.length > 0) clusters.push(currentCluster);
+  for (const item of normalized) {
+    if (!item.ders.derslik_adi && item.ders.ogretmen_adi) {
+      const tKey = item.ders.ogretmen_adi.trim().toLowerCase();
+      if (teacherToTrack[tKey]) item.trackKey = teacherToTrack[tKey];
+    }
+  }
 
-  // 2. Her küme içinde sütun ataması + boş komşu sütuna genişleme
-  const laidOut = [];
-  for (const cluster of clusters) {
-    const colEnds = [];
-    const colItems = [];
+  // Şerit (track) gruplarını oluştur ve ilk başlangıç saatine göre sırala
+  const trackMap = new Map();
+  for (const item of normalized) {
+    if (!trackMap.has(item.trackKey)) trackMap.set(item.trackKey, []);
+    trackMap.get(item.trackKey).push(item);
+  }
 
-    for (const item of cluster) {
-      let placedCol = -1;
-      for (let c = 0; c < colEnds.length; c++) {
-        if (colEnds[c] <= item.startMin) {
-          placedCol = c;
+  const tracks = Array.from(trackMap.entries())
+    .map(([key, items]) => ({
+      key,
+      items,
+      earliest: items[0].startMin,
+      count: items.length
+    }))
+    .sort((a, b) => a.earliest - b.earliest || b.count - a.count || a.key.localeCompare(b.key, 'tr'));
+
+  const overlaps = (a, b) => a.startMin < b.endMin && a.endMin > b.startMin;
+  const laneHasConflict = (lane, item) => lane.some((existing) => overlaps(existing, item));
+
+  const lanes = [];
+
+  for (const track of tracks) {
+    // 1. Önce bu şeritteki tüm derslerin kendi arasında çakışmadığı ve mevcut bir sütuna komple sığdığı yer var mı bak
+    let selfConflict = false;
+    for (let i = 0; i < track.items.length && !selfConflict; i++) {
+      for (let j = i + 1; j < track.items.length; j++) {
+        if (overlaps(track.items[i], track.items[j])) {
+          selfConflict = true;
           break;
         }
       }
-      if (placedCol === -1) {
-        placedCol = colEnds.length;
-        colEnds.push(item.endMin);
-        colItems.push([item]);
-      } else {
-        colEnds[placedCol] = item.endMin;
-        colItems[placedCol].push(item);
-      }
-      item.col = placedCol;
     }
 
-    const totalCols = colEnds.length;
-    for (const item of cluster) {
-      let span = 1;
-      for (let nextCol = item.col + 1; nextCol < totalCols; nextCol++) {
-        const collides = colItems[nextCol].some(
-          (other) => other.startMin < item.endMin && other.endMin > item.startMin
-        );
-        if (collides) break;
-        span += 1;
+    if (!selfConflict) {
+      let targetCol = -1;
+      for (let c = 0; c < lanes.length; c++) {
+        if (track.items.every((it) => !laneHasConflict(lanes[c], it))) {
+          targetCol = c;
+          break;
+        }
       }
-      laidOut.push({
-        ...item,
-        totalCols,
-        span,
-        leftPct: (item.col / totalCols) * 100,
-        widthPct: (span / totalCols) * 100
-      });
+      if (targetCol === -1) {
+        targetCol = lanes.length;
+        lanes.push([]);
+      }
+      for (const it of track.items) {
+        it.col = targetCol;
+        lanes[targetCol].push(it);
+      }
+    } else {
+      // Aynı şeritte kendi içinde çakışan iki ders varsa ana sütunu koru, sadece çakışanı boş sütuna taşı
+      let primaryCol = -1;
+      for (const it of track.items) {
+        let placedCol = -1;
+        if (primaryCol !== -1 && !laneHasConflict(lanes[primaryCol], it)) {
+          placedCol = primaryCol;
+        } else {
+          for (let c = 0; c < lanes.length; c++) {
+            if (!laneHasConflict(lanes[c], it)) {
+              placedCol = c;
+              break;
+            }
+          }
+        }
+        if (placedCol === -1) {
+          placedCol = lanes.length;
+          lanes.push([]);
+        }
+        if (primaryCol === -1) primaryCol = placedCol;
+        it.col = placedCol;
+        lanes[placedCol].push(it);
+      }
     }
   }
 
-  return laidOut;
+  const totalCols = Math.max(1, lanes.length);
+  return normalized.map((item) => ({
+    ...item,
+    totalCols,
+    leftPct: (item.col / totalCols) * 100,
+    widthPct: 100 / totalCols
+  }));
 };
 
 const HaftalikDersCizelgesi = ({
@@ -240,6 +284,20 @@ const HaftalikDersCizelgesi = ({
     return map;
   }, [filteredProgram]);
 
+  // Normal 7 günlük görünümde sütun genişliğini o günün şerit sayısına göre orantılı dağıt
+  // (örn. 3 şeritli Cumartesi daha geniş, boş Perşembe/Pazar daha dar — tüm kartlar okunur!)
+  const getDayFlexGrow = (gun, isExpanded) => {
+    if (expandedGun !== null) {
+      return isExpanded ? 5.2 : 0.52;
+    }
+    const items = dayLayouts[gun] || [];
+    if (items.length === 0) return 0.65;
+    const cols = items[0].totalCols || 1;
+    if (cols >= 3) return 2.15;
+    if (cols === 2) return 1.45;
+    return 1.05;
+  };
+
   const gridStartMin = gridStartHour * 60;
   const gridEndMin = gridEndHour * 60;
   const pxPerMin = activeHourHeight / 60;
@@ -266,7 +324,7 @@ const HaftalikDersCizelgesi = ({
     }
   };
 
-  const renderTimelineDayColumn = (gun, { isExpanded, isMobileSingle = false }) => {
+  const renderTimelineDayColumn = (gun, { isExpanded, isCollapsed = false, isMobileSingle = false }) => {
     const events = dayLayouts[gun] || [];
     const isToday = gun === todayGun;
     const colHourHeight = isMobileSingle ? mobileHourHeight : activeHourHeight;
@@ -326,18 +384,19 @@ const HaftalikDersCizelgesi = ({
           const displayTitle = isOzel && !isExpanded && !isMobileSingle && !isTelafi
             ? formatCompactOzelLabel(ders)
             : fullTitle;
-          const timeRange = `${formatTime(ders.baslangic_saati)} - ${formatTime(ders.bitis_saati)}`;
+          const timeRange = `${formatTime(ders.baslangic_saati)}-${formatTime(ders.bitis_saati)}`;
           const tooltipText = [
             fullTitle,
-            timeRange,
+            `${formatTime(ders.baslangic_saati)} - ${formatTime(ders.bitis_saati)}`,
             ders.ogretmen_adi,
             ders.derslik_adi
           ].filter(Boolean).join(' • ');
 
           const isNarrow = !isExpanded && !isMobileSingle && totalCols >= 2;
           const isExpandedView = isExpanded || isMobileSingle;
-          const canShowDetails = heightPx >= 50;
-          const canShowRoom = heightPx >= 66;
+          const isUltraCollapsed = isCollapsed && totalCols >= 2;
+          const canShowDetails = !isCollapsed && heightPx >= 52;
+          const canShowRoom = heightPx >= 82;
 
           return (
             <div
@@ -350,8 +409,14 @@ const HaftalikDersCizelgesi = ({
                 left: `calc(${leftPct}% + 2px)`,
                 width: `calc(${widthPct}% - 4px)`
               }}
-              className={`group/card absolute rounded-xl overflow-hidden cursor-pointer transition-all duration-200 hover:z-30 hover:shadow-lg select-none flex flex-col justify-start ${
-                isExpandedView ? 'px-3 py-2 gap-1' : isNarrow ? 'px-1.5 py-1 gap-0.5' : 'px-2 py-1.5 gap-0.5'
+              className={`group/card absolute rounded-xl overflow-hidden cursor-pointer transition-all duration-200 hover:z-30 hover:shadow-lg select-none flex flex-col ${
+                isExpandedView
+                  ? 'px-2.5 py-1.5 justify-between gap-1'
+                  : isCollapsed
+                  ? 'px-1 py-1 justify-start'
+                  : isNarrow
+                  ? 'px-1.5 py-1 justify-between gap-0.5'
+                  : 'px-2 py-1.5 justify-between gap-0.5'
               } ${getTimelineCardStyle(ders.renk)} ${
                 isEditableCard
                   ? 'edit-mode-blink-border'
@@ -360,7 +425,7 @@ const HaftalikDersCizelgesi = ({
                   : ''
               }`}
             >
-              {!readonly && (
+              {!readonly && !isCollapsed && (
                 <button
                   onClick={(e) => handleDeleteDers(e, ders.id)}
                   className="absolute top-1 right-1 opacity-0 group-hover/card:opacity-100 bg-white/80 dark:bg-slate-900/80 text-red-500 dark:text-red-300 hover:text-red-700 p-0.5 rounded transition cursor-pointer z-20"
@@ -370,60 +435,66 @@ const HaftalikDersCizelgesi = ({
                 </button>
               )}
 
-              {/* Üst Satır: Ders / Öğrenci Adı (solda saat kolonu olduğu için başlık 1. öncelik!) */}
-              <div className="flex items-start justify-between gap-1.5 shrink-0 pr-3">
+              {/* Başlık — tam genişlik, medium ağırlık; shrink-0 ile asla yarıdan kesilmez */}
+              {!isUltraCollapsed && (
                 <div
-                  className={`font-extrabold leading-snug tracking-tight min-w-0 ${
+                  className={`font-medium leading-tight tracking-normal shrink-0 break-words ${
                     isExpandedView
-                      ? 'text-xs line-clamp-2'
+                      ? 'text-[12px] pr-2'
+                      : isCollapsed
+                      ? 'text-[9.5px] line-clamp-2'
                       : isNarrow
-                      ? 'text-[10px] line-clamp-2'
-                      : 'text-[11px] line-clamp-2'
+                      ? `text-[10.5px] ${heightPx >= 100 ? 'line-clamp-3' : 'line-clamp-2'}`
+                      : `text-[11px] ${heightPx >= 100 ? 'line-clamp-3' : 'line-clamp-2'} pr-2`
                   }`}
                 >
                   {displayTitle}
                 </div>
-                {isExpandedView && (
-                  <span className="text-[10px] font-bold opacity-75 shrink-0 whitespace-nowrap font-mono mt-0.5">
-                    {timeRange}
-                  </span>
-                )}
-              </div>
-
-              {/* Öğretmen & Derslik */}
-              {canShowDetails && (
-                <div className={`shrink-0 ${
-                  isExpandedView
-                    ? 'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]'
-                    : 'space-y-0.5 text-[9.5px]'
-                }`}>
-                  {ders.ogretmen_adi && (
-                    <div className="opacity-85 flex items-center gap-1 min-w-0">
-                      <User className="w-2.5 h-2.5 opacity-70 shrink-0" />
-                      <span className="truncate">{ders.ogretmen_adi}</span>
-                    </div>
-                  )}
-                  {(canShowRoom || isExpandedView) && ders.derslik_adi && (
-                    <div className="opacity-80 flex items-center gap-1 min-w-0">
-                      <MapPin className="w-2.5 h-2.5 opacity-70 shrink-0" />
-                      <span className="truncate">{ders.derslik_adi}</span>
-                    </div>
-                  )}
-                </div>
               )}
 
-              {/* Alt Rozetler */}
-              {(isOzel || isSelected) && (isExpandedView || heightPx >= 64) && (
-                <div className="mt-auto pt-0.5 flex items-center justify-end gap-1 shrink-0">
-                  {isOzel && (
-                    <span className="bg-purple-600 text-white font-black px-1.5 py-0.5 rounded text-[8px] leading-none">
-                      ÖZEL
-                    </span>
-                  )}
-                  {isSelected && (
-                    <span className="bg-emerald-500 text-white font-black px-1.5 py-0.5 rounded text-[8px] leading-none">
-                      SEÇİLİ
-                    </span>
+              {/* Öğretmen, Derslik ve (genişletilmişte) ince saat bilgisi */}
+              {canShowDetails && (
+                <div className={`shrink-0 leading-tight ${
+                  isExpandedView ? 'text-[10.5px] space-y-0.5' : 'text-[9.5px] space-y-0.5'
+                }`}>
+                  {isExpandedView ? (
+                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                      {ders.ogretmen_adi && (
+                        <span className="opacity-75 inline-flex items-center gap-1 min-w-0 max-w-full">
+                          <User className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                          <span className="truncate">{ders.ogretmen_adi}</span>
+                        </span>
+                      )}
+                      {ders.derslik_adi && (
+                        <span className="opacity-70 inline-flex items-center gap-1 min-w-0 max-w-full">
+                          <MapPin className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                          <span className="truncate">{ders.derslik_adi}</span>
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1.5 ml-auto shrink-0">
+                        <span className="text-[9.5px] font-mono opacity-60">{timeRange}</span>
+                        {isSelected && (
+                          <span className="bg-emerald-500 text-white font-semibold px-1.5 py-0.5 rounded text-[8px] leading-none">
+                            SEÇİLİ
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      {ders.ogretmen_adi && (
+                        <div className="opacity-75 flex items-center gap-1 min-w-0">
+                          {!isNarrow && <User className="w-2.5 h-2.5 opacity-70 shrink-0" />}
+                          <span className="truncate">{ders.ogretmen_adi}</span>
+                        </div>
+                      )}
+                      {canShowRoom && ders.derslik_adi && (
+                        <div className="opacity-70 flex items-center gap-1 min-w-0">
+                          {!isNarrow && <MapPin className="w-2.5 h-2.5 opacity-70 shrink-0" />}
+                          <span className="truncate">{ders.derslik_adi}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -541,52 +612,53 @@ const HaftalikDersCizelgesi = ({
                   const isCompactHeader = expandedGun !== null && !isExpanded;
                   const isToday = gun === todayGun;
                   const dayCount = (dayLayouts[gun] || []).length;
+                  const flexGrowVal = getDayFlexGrow(gun, isExpanded);
+                  const isNarrowEmpty = expandedGun === null && dayCount === 0;
                   return (
                     <div
                       key={gun}
+                      style={{ flexGrow: flexGrowVal, flexBasis: 0 }}
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
-                      className={`group rounded-xl px-2.5 py-2 flex items-center justify-between gap-1 cursor-pointer transition-all duration-500 ease-in-out min-w-0 select-none ${
+                      className={`group rounded-xl px-2 py-2 flex items-center gap-1 cursor-pointer transition-all duration-500 ease-in-out min-w-0 select-none ${
+                        isCompactHeader ? 'justify-center' : 'justify-between'
+                      } ${
                         isExpanded
-                          ? 'flex-[3.2] bg-sky-500/15 ring-1 ring-sky-500/60'
+                          ? 'bg-sky-500/15 ring-1 ring-sky-500/60'
                           : isCompactHeader
-                          ? 'flex-[0.65] opacity-80 hover:opacity-100 neo-card'
+                          ? 'opacity-80 hover:opacity-100 neo-card'
                           : isToday
-                          ? 'flex-1 bg-sky-500/10 ring-1 ring-sky-500/40'
-                          : 'flex-1 neo-card hover:ring-1 hover:ring-sky-500/30'
+                          ? 'bg-sky-500/10 ring-1 ring-sky-500/40'
+                          : 'neo-card hover:ring-1 hover:ring-sky-500/30'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1 min-w-0">
+                        {isToday && (
+                          <span title="Bugün" className="w-2 h-2 rounded-full bg-rose-500 shrink-0 shadow-[0_0_6px_rgba(244,63,94,0.8)]" />
+                        )}
                         <span
-                          className={`text-xs font-extrabold uppercase tracking-wider truncate ${
+                          className={`text-[11px] font-bold uppercase tracking-wide truncate ${
                             isExpanded || isToday ? 'text-[#0284c7] dark:text-sky-400' : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {isCompactHeader ? GUN_KISA[gunIdx] : gun}
+                          {isCompactHeader || isNarrowEmpty ? GUN_KISA[gunIdx] : gun}
                         </span>
-                        {isToday && (
-                          isCompactHeader ? (
-                            <span title="Bugün" className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                          ) : (
-                            <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-rose-500 text-white shrink-0">
-                              BUGÜN
+                      </div>
+                      {!isCompactHeader && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {dayCount > 0 && !isExpanded && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300">
+                              {dayCount}
                             </span>
-                          )
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {dayCount > 0 && !isExpanded && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-slate-200/80 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300">
-                            {dayCount}
-                          </span>
-                        )}
-                        {isExpanded ? (
-                          <span className="text-[9px] font-extrabold bg-[#0284c7] text-white px-1.5 py-0.5 rounded flex items-center gap-1">
-                            <Minimize2 className="w-2.5 h-2.5" /> Geniş
-                          </span>
-                        ) : (
-                          <Maximize2 className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 transition" />
-                        )}
-                      </div>
+                          )}
+                          {isExpanded ? (
+                            <span className="text-[9px] font-extrabold bg-[#0284c7] text-white px-1.5 py-0.5 rounded flex items-center gap-1">
+                              <Minimize2 className="w-2.5 h-2.5" /> Geniş
+                            </span>
+                          ) : (
+                            <Maximize2 className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 transition" />
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -629,22 +701,25 @@ const HaftalikDersCizelgesi = ({
                 {/* 7 Gün Sütunları */}
                 {GUNLER.map((gun) => {
                   const isExpanded = expandedGun === gun;
+                  const isCollapsed = expandedGun !== null && !isExpanded;
                   const isToday = gun === todayGun;
+                  const flexGrowVal = getDayFlexGrow(gun, isExpanded);
                   return (
                     <div
                       key={gun}
+                      style={{ flexGrow: flexGrowVal, flexBasis: 0 }}
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
                       className={`rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ease-in-out min-w-0 border ${
                         isExpanded
-                          ? 'flex-[3.2] border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35 z-10'
-                          : expandedGun !== null
-                          ? 'flex-[0.65] opacity-80 hover:opacity-100 border-slate-200/70 dark:border-slate-700/50'
+                          ? 'border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35 z-10'
+                          : isCollapsed
+                          ? 'opacity-70 hover:opacity-100 border-slate-200/70 dark:border-slate-700/50'
                           : isToday
-                          ? 'flex-1 border-sky-500/35'
-                          : 'flex-1 border-slate-200/70 dark:border-slate-700/50 hover:border-sky-500/30'
+                          ? 'border-sky-500/35'
+                          : 'border-slate-200/70 dark:border-slate-700/50 hover:border-sky-500/30'
                       }`}
                     >
-                      {renderTimelineDayColumn(gun, { isExpanded })}
+                      {renderTimelineDayColumn(gun, { isExpanded, isCollapsed })}
                     </div>
                   );
                 })}
