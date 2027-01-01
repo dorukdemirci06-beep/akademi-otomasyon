@@ -3,7 +3,8 @@ import { Calendar, Minimize2, Maximize2, Trash2, Clock, User, MapPin, LayoutGrid
 
 export const GUNLER = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const GUN_KISA = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-const HOUR_HEIGHT = 76; // px per 60 minutes
+const COMPACT_HOUR_HEIGHT = 84; // normal 7-gün görünüm (px/saat)
+const EXPANDED_HOUR_HEIGHT = 128; // genişletilmiş görünüm (dikeyde de büyür, px/saat)
 
 const getTodayGun = (dateObj = new Date()) => {
   const jsDay = dateObj.getDay(); // 0=Pazar, 1=Pazartesi ... 6=Cumartesi
@@ -196,12 +197,12 @@ const HaftalikDersCizelgesi = ({
   };
 
   // Saat çizelgesi sınırlarını programdaki derslere göre akıllı hesapla
-  const { gridStartHour, gridEndHour, hoursList, totalGridHeight } = useMemo(() => {
+  const { gridStartHour, gridEndHour, hoursList } = useMemo(() => {
     if (!filteredProgram.length) {
       const startH = 9;
       const endH = 20;
       const list = Array.from({ length: endH - startH }, (_, i) => startH + i);
-      return { gridStartHour: startH, gridEndHour: endH, hoursList: list, totalGridHeight: (endH - startH) * HOUR_HEIGHT };
+      return { gridStartHour: startH, gridEndHour: endH, hoursList: list };
     }
 
     let minStart = Infinity;
@@ -220,10 +221,15 @@ const HaftalikDersCizelgesi = ({
     return {
       gridStartHour: startH,
       gridEndHour: endH,
-      hoursList: list,
-      totalGridHeight: (endH - startH) * HOUR_HEIGHT
+      hoursList: list
     };
   }, [filteredProgram]);
+
+  // Genişletilmiş görünümde dikeyde de büyüt (45-60 dk kartlar rahat okunsun)
+  const activeHourHeight = expandedGun !== null ? EXPANDED_HOUR_HEIGHT : COMPACT_HOUR_HEIGHT;
+  const totalGridHeight = hoursList.length * activeHourHeight;
+  const mobileHourHeight = EXPANDED_HOUR_HEIGHT;
+  const mobileGridHeight = hoursList.length * mobileHourHeight;
 
   const dayLayouts = useMemo(() => {
     const map = {};
@@ -236,9 +242,10 @@ const HaftalikDersCizelgesi = ({
 
   const gridStartMin = gridStartHour * 60;
   const gridEndMin = gridEndHour * 60;
-  const pxPerMin = HOUR_HEIGHT / 60;
+  const pxPerMin = activeHourHeight / 60;
   const showNowLine = nowMinutes >= gridStartMin && nowMinutes <= gridEndMin;
   const nowTopPx = (nowMinutes - gridStartMin) * pxPerMin;
+  const mobileNowTopPx = (nowMinutes - gridStartMin) * (mobileHourHeight / 60);
 
   const handleCardClick = (e, ders, gun) => {
     e.stopPropagation();
@@ -262,22 +269,26 @@ const HaftalikDersCizelgesi = ({
   const renderTimelineDayColumn = (gun, { isExpanded, isMobileSingle = false }) => {
     const events = dayLayouts[gun] || [];
     const isToday = gun === todayGun;
+    const colHourHeight = isMobileSingle ? mobileHourHeight : activeHourHeight;
+    const colPxPerMin = colHourHeight / 60;
+    const colTotalHeight = hoursList.length * colHourHeight;
+    const colNowTopPx = (nowMinutes - gridStartMin) * colPxPerMin;
 
     return (
       <div
-        className={`relative w-full ${isToday ? 'bg-sky-500/[0.035] dark:bg-sky-400/[0.04]' : ''}`}
-        style={{ height: `${totalGridHeight}px` }}
+        className={`relative w-full transition-[height] duration-300 ease-in-out ${isToday ? 'bg-sky-500/[0.035] dark:bg-sky-400/[0.04]' : ''}`}
+        style={{ height: `${colTotalHeight}px` }}
       >
         {/* Saat çizgileri (saat başı düz, yarım saat kesikli) */}
         {hoursList.map((h, idx) => (
           <React.Fragment key={h}>
             <div
               className="absolute left-0 right-0 border-t border-slate-200/80 dark:border-slate-700/50 pointer-events-none"
-              style={{ top: `${idx * HOUR_HEIGHT}px` }}
+              style={{ top: `${idx * colHourHeight}px` }}
             />
             <div
               className="absolute left-0 right-0 border-t border-dashed border-slate-200/45 dark:border-slate-700/25 pointer-events-none"
-              style={{ top: `${idx * HOUR_HEIGHT + HOUR_HEIGHT / 2}px` }}
+              style={{ top: `${idx * colHourHeight + colHourHeight / 2}px` }}
             />
           </React.Fragment>
         ))}
@@ -286,7 +297,7 @@ const HaftalikDersCizelgesi = ({
         {showNowLine && (
           <div
             className="absolute left-0 right-0 pointer-events-none z-20 flex items-center"
-            style={{ top: `${nowTopPx}px` }}
+            style={{ top: `${colNowTopPx}px` }}
           >
             {isToday ? (
               <>
@@ -301,8 +312,8 @@ const HaftalikDersCizelgesi = ({
 
         {/* Ders Kartları */}
         {events.map(({ ders, startMin, endMin, leftPct, widthPct, totalCols }) => {
-          const topPx = (startMin - gridStartMin) * pxPerMin;
-          const heightPx = Math.max(32, (endMin - startMin) * pxPerMin - 3);
+          const topPx = (startMin - gridStartMin) * colPxPerMin;
+          const heightPx = Math.max(36, (endMin - startMin) * colPxPerMin - 3);
           const isSelected = selectedSinifId === String(ders.sinif_id);
           const isEditableCard = isEditMode && Number(ders.id) > 0;
           const isOzel = ders.ders_tipi === 'Özel';
@@ -324,8 +335,9 @@ const HaftalikDersCizelgesi = ({
           ].filter(Boolean).join(' • ');
 
           const isNarrow = !isExpanded && !isMobileSingle && totalCols >= 2;
-          const isVeryShort = heightPx < 48;
-          const isTall = heightPx >= 72;
+          const isExpandedView = isExpanded || isMobileSingle;
+          const canShowDetails = heightPx >= 50;
+          const canShowRoom = heightPx >= 66;
 
           return (
             <div
@@ -338,8 +350,8 @@ const HaftalikDersCizelgesi = ({
                 left: `calc(${leftPct}% + 2px)`,
                 width: `calc(${widthPct}% - 4px)`
               }}
-              className={`group/card absolute rounded-xl overflow-hidden cursor-pointer transition-all duration-200 hover:z-30 hover:shadow-lg select-none flex flex-col ${
-                isExpanded || isMobileSingle ? 'px-2.5 py-2' : isNarrow ? 'px-1.5 py-1' : 'px-2 py-1.5'
+              className={`group/card absolute rounded-xl overflow-hidden cursor-pointer transition-all duration-200 hover:z-30 hover:shadow-lg select-none flex flex-col justify-start ${
+                isExpandedView ? 'px-3 py-2 gap-1' : isNarrow ? 'px-1.5 py-1 gap-0.5' : 'px-2 py-1.5 gap-0.5'
               } ${getTimelineCardStyle(ders.renk)} ${
                 isEditableCard
                   ? 'edit-mode-blink-border'
@@ -358,40 +370,41 @@ const HaftalikDersCizelgesi = ({
                 </button>
               )}
 
-              {/* Başlık */}
-              <div
-                className={`font-extrabold leading-tight tracking-tight pr-3 ${
-                  isExpanded || isMobileSingle
-                    ? 'text-xs line-clamp-2'
-                    : isNarrow
-                    ? 'text-[10px] truncate'
-                    : 'text-[11px] truncate'
-                }`}
-              >
-                {displayTitle}
+              {/* Üst Satır: Ders / Öğrenci Adı (solda saat kolonu olduğu için başlık 1. öncelik!) */}
+              <div className="flex items-start justify-between gap-1.5 shrink-0 pr-3">
+                <div
+                  className={`font-extrabold leading-snug tracking-tight min-w-0 ${
+                    isExpandedView
+                      ? 'text-xs line-clamp-2'
+                      : isNarrow
+                      ? 'text-[10px] line-clamp-2'
+                      : 'text-[11px] line-clamp-2'
+                  }`}
+                >
+                  {displayTitle}
+                </div>
+                {isExpandedView && (
+                  <span className="text-[10px] font-bold opacity-75 shrink-0 whitespace-nowrap font-mono mt-0.5">
+                    {timeRange}
+                  </span>
+                )}
               </div>
 
-              {/* Saat */}
-              <div className={`font-semibold opacity-90 flex items-center gap-1 mt-0.5 ${
-                isExpanded || isMobileSingle ? 'text-[11px]' : 'text-[9px]'
-              }`}>
-                <Clock className="w-2.5 h-2.5 opacity-75 shrink-0" />
-                <span className="truncate">
-                  {isExpanded || isMobileSingle || !isNarrow ? timeRange : formatTime(ders.baslangic_saati)}
-                </span>
-              </div>
-
-              {/* Öğretmen & Derslik (yeterli dikey alan varsa) */}
-              {!isVeryShort && (
-                <div className={`mt-0.5 space-y-0.5 ${isExpanded || isMobileSingle ? 'text-[11px]' : 'text-[9px]'}`}>
+              {/* Öğretmen & Derslik */}
+              {canShowDetails && (
+                <div className={`shrink-0 ${
+                  isExpandedView
+                    ? 'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]'
+                    : 'space-y-0.5 text-[9.5px]'
+                }`}>
                   {ders.ogretmen_adi && (
-                    <div className="opacity-80 flex items-center gap-1">
+                    <div className="opacity-85 flex items-center gap-1 min-w-0">
                       <User className="w-2.5 h-2.5 opacity-70 shrink-0" />
                       <span className="truncate">{ders.ogretmen_adi}</span>
                     </div>
                   )}
-                  {(isTall || isExpanded || isMobileSingle) && ders.derslik_adi && (
-                    <div className="opacity-80 flex items-center gap-1">
+                  {(canShowRoom || isExpandedView) && ders.derslik_adi && (
+                    <div className="opacity-80 flex items-center gap-1 min-w-0">
                       <MapPin className="w-2.5 h-2.5 opacity-70 shrink-0" />
                       <span className="truncate">{ders.derslik_adi}</span>
                     </div>
@@ -399,16 +412,16 @@ const HaftalikDersCizelgesi = ({
                 </div>
               )}
 
-              {/* Alt Rozetler (sadece yer varsa) */}
-              {(isTall || isExpanded || isMobileSingle) && (isOzel || isSelected) && (
-                <div className="mt-auto pt-1 flex items-center justify-end gap-1">
+              {/* Alt Rozetler */}
+              {(isOzel || isSelected) && (isExpandedView || heightPx >= 64) && (
+                <div className="mt-auto pt-0.5 flex items-center justify-end gap-1 shrink-0">
                   {isOzel && (
-                    <span className="bg-purple-600 text-white font-black px-1.5 py-0.2 rounded text-[8px] leading-tight">
+                    <span className="bg-purple-600 text-white font-black px-1.5 py-0.5 rounded text-[8px] leading-none">
                       ÖZEL
                     </span>
                   )}
                   {isSelected && (
-                    <span className="bg-emerald-500 text-white font-black px-1.5 py-0.2 rounded text-[8px] leading-tight">
+                    <span className="bg-emerald-500 text-white font-black px-1.5 py-0.5 rounded text-[8px] leading-none">
                       SEÇİLİ
                     </span>
                   )}
@@ -523,8 +536,9 @@ const HaftalikDersCizelgesi = ({
                   Saat
                 </div>
 
-                {GUNLER.map((gun) => {
+                {GUNLER.map((gun, gunIdx) => {
                   const isExpanded = expandedGun === gun;
+                  const isCompactHeader = expandedGun !== null && !isExpanded;
                   const isToday = gun === todayGun;
                   const dayCount = (dayLayouts[gun] || []).length;
                   return (
@@ -533,9 +547,9 @@ const HaftalikDersCizelgesi = ({
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
                       className={`group rounded-xl px-2.5 py-2 flex items-center justify-between gap-1 cursor-pointer transition-all duration-500 ease-in-out min-w-0 select-none ${
                         isExpanded
-                          ? 'flex-[3] bg-sky-500/15 ring-1 ring-sky-500/60'
-                          : expandedGun !== null
-                          ? 'flex-[0.65] opacity-75 hover:opacity-100 neo-card'
+                          ? 'flex-[3.2] bg-sky-500/15 ring-1 ring-sky-500/60'
+                          : isCompactHeader
+                          ? 'flex-[0.65] opacity-80 hover:opacity-100 neo-card'
                           : isToday
                           ? 'flex-1 bg-sky-500/10 ring-1 ring-sky-500/40'
                           : 'flex-1 neo-card hover:ring-1 hover:ring-sky-500/30'
@@ -547,12 +561,16 @@ const HaftalikDersCizelgesi = ({
                             isExpanded || isToday ? 'text-[#0284c7] dark:text-sky-400' : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {gun}
+                          {isCompactHeader ? GUN_KISA[gunIdx] : gun}
                         </span>
                         {isToday && (
-                          <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-rose-500 text-white shrink-0">
-                            BUGÜN
-                          </span>
+                          isCompactHeader ? (
+                            <span title="Bugün" className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                          ) : (
+                            <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-rose-500 text-white shrink-0">
+                              BUGÜN
+                            </span>
+                          )
                         )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -578,14 +596,14 @@ const HaftalikDersCizelgesi = ({
               <div className="flex items-stretch gap-1.5">
                 {/* Sol Saat Cetveli */}
                 <div
-                  className="relative w-14 shrink-0 select-none"
+                  className="relative w-14 shrink-0 select-none transition-[height] duration-300 ease-in-out"
                   style={{ height: `${totalGridHeight}px` }}
                 >
                   {hoursList.map((h, idx) => (
                     <div
                       key={h}
                       className="absolute right-2 -translate-y-1/2 text-[11px] font-bold font-mono text-slate-400 dark:text-slate-500"
-                      style={{ top: `${idx * HOUR_HEIGHT}px` }}
+                      style={{ top: `${idx * activeHourHeight}px` }}
                     >
                       {String(h).padStart(2, '0')}:00
                     </div>
@@ -618,9 +636,9 @@ const HaftalikDersCizelgesi = ({
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
                       className={`rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ease-in-out min-w-0 border ${
                         isExpanded
-                          ? 'flex-[3] border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35 z-10'
+                          ? 'flex-[3.2] border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35 z-10'
                           : expandedGun !== null
-                          ? 'flex-[0.65] opacity-75 hover:opacity-100 border-slate-200/70 dark:border-slate-700/50'
+                          ? 'flex-[0.65] opacity-80 hover:opacity-100 border-slate-200/70 dark:border-slate-700/50'
                           : isToday
                           ? 'flex-1 border-sky-500/35'
                           : 'flex-1 border-slate-200/70 dark:border-slate-700/50 hover:border-sky-500/30'
@@ -665,13 +683,13 @@ const HaftalikDersCizelgesi = ({
               <div className="flex items-stretch gap-2">
                 <div
                   className="relative w-12 shrink-0 select-none"
-                  style={{ height: `${totalGridHeight}px` }}
+                  style={{ height: `${mobileGridHeight}px` }}
                 >
                   {hoursList.map((h, idx) => (
                     <div
                       key={h}
                       className="absolute right-1 -translate-y-1/2 text-[10px] font-bold font-mono text-slate-400"
-                      style={{ top: `${idx * HOUR_HEIGHT}px` }}
+                      style={{ top: `${idx * mobileHourHeight}px` }}
                     >
                       {String(h).padStart(2, '0')}:00
                     </div>
@@ -679,7 +697,7 @@ const HaftalikDersCizelgesi = ({
                   {showNowLine && mobileDay === todayGun && (
                     <div
                       className="absolute right-0.5 -translate-y-1/2 z-30 px-1 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black font-mono"
-                      style={{ top: `${nowTopPx}px` }}
+                      style={{ top: `${mobileNowTopPx}px` }}
                     >
                       {nowTimeLabel}
                     </div>
