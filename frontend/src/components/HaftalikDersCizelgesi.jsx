@@ -598,28 +598,67 @@ const HaftalikDersCizelgesi = ({
         {/* ==================== GÖRÜNÜM 1: SAATLİ ZAMAN ÇİZELGESİ ==================== */}
         {viewMode === 'saatli' && (
           <>
-            {/* MASAÜSTÜ 7 GÜN SAAT EKSENLİ ÇİZELGE */}
-            <div className="hidden lg:block pt-1">
-              {/* Gün Başlıkları Satırı */}
-              <div className="flex items-stretch gap-1.5 mb-2">
-                {/* Sol Saat Cetveli Boşluğu */}
-                <div className="w-14 shrink-0 flex items-center justify-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            {/* MASAÜSTÜ 7 GÜN SAAT EKSENLİ ÇİZELGE — Başlık ve sütun gövdesi aynı üst sütunda kilitli */}
+            <div className="hidden lg:flex items-stretch gap-1.5 pt-1">
+              {/* Sol Saat Cetveli Sütunu */}
+              <div className="w-14 shrink-0 flex flex-col gap-2 select-none">
+                <div className="h-9 flex items-center justify-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Saat
                 </div>
-
-                {GUNLER.map((gun, gunIdx) => {
-                  const isExpanded = expandedGun === gun;
-                  const isCompactHeader = expandedGun !== null && !isExpanded;
-                  const isToday = gun === todayGun;
-                  const dayCount = (dayLayouts[gun] || []).length;
-                  const flexGrowVal = getDayFlexGrow(gun, isExpanded);
-                  const isNarrowEmpty = expandedGun === null && dayCount === 0;
-                  return (
+                <div
+                  className="relative w-full transition-[height] duration-300 ease-in-out"
+                  style={{ height: `${totalGridHeight}px` }}
+                >
+                  {hoursList.map((h, idx) => (
                     <div
-                      key={gun}
-                      style={{ flexGrow: flexGrowVal, flexBasis: 0 }}
+                      key={h}
+                      className="absolute right-2 -translate-y-1/2 text-[11px] font-bold font-mono text-slate-400 dark:text-slate-500"
+                      style={{ top: `${idx * activeHourHeight}px` }}
+                    >
+                      {String(h).padStart(2, '0')}:00
+                    </div>
+                  ))}
+                  <div
+                    className="absolute right-2 -translate-y-1/2 text-[11px] font-bold font-mono text-slate-400 dark:text-slate-500"
+                    style={{ top: `${totalGridHeight}px` }}
+                  >
+                    {String(gridEndHour).padStart(2, '0')}:00
+                  </div>
+
+                  {/* Şu anki saat etiketi */}
+                  {showNowLine && (
+                    <div
+                      className="absolute right-1 -translate-y-1/2 z-30 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black font-mono shadow-sm"
+                      style={{ top: `${nowTopPx}px` }}
+                    >
+                      {nowTimeLabel}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 7 Gün Sütunları (Başlık + Zaman Gövdesi tek kapsayıcıda — birebir hizalı) */}
+              {GUNLER.map((gun, gunIdx) => {
+                const isExpanded = expandedGun === gun;
+                const isCollapsed = expandedGun !== null && !isExpanded;
+                const isCompactHeader = isCollapsed;
+                const isToday = gun === todayGun;
+                const dayCount = (dayLayouts[gun] || []).length;
+                const flexGrowVal = getDayFlexGrow(gun, isExpanded);
+                const isNarrowEmpty = expandedGun === null && dayCount === 0;
+
+                return (
+                  <div
+                    key={gun}
+                    style={{ flexGrow: flexGrowVal, flexBasis: 0 }}
+                    className={`flex flex-col gap-2 min-w-0 transition-all duration-500 ease-in-out ${
+                      isExpanded ? 'z-10' : ''
+                    }`}
+                  >
+                    {/* Gün Başlığı */}
+                    <div
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
-                      className={`group rounded-xl px-2 py-2 flex items-center gap-1 cursor-pointer transition-all duration-500 ease-in-out min-w-0 select-none ${
+                      className={`group w-full h-9 rounded-xl px-2 flex items-center gap-1 cursor-pointer transition-all duration-300 min-w-0 select-none ${
                         isCompactHeader ? 'justify-center' : 'justify-between'
                       } ${
                         isExpanded
@@ -660,58 +699,13 @@ const HaftalikDersCizelgesi = ({
                         </div>
                       )}
                     </div>
-                  );
-                })}
-              </div>
 
-              {/* Zaman Izgarası Gövdesi */}
-              <div className="flex items-stretch gap-1.5">
-                {/* Sol Saat Cetveli */}
-                <div
-                  className="relative w-14 shrink-0 select-none transition-[height] duration-300 ease-in-out"
-                  style={{ height: `${totalGridHeight}px` }}
-                >
-                  {hoursList.map((h, idx) => (
+                    {/* Gün Zaman Gövdesi */}
                     <div
-                      key={h}
-                      className="absolute right-2 -translate-y-1/2 text-[11px] font-bold font-mono text-slate-400 dark:text-slate-500"
-                      style={{ top: `${idx * activeHourHeight}px` }}
-                    >
-                      {String(h).padStart(2, '0')}:00
-                    </div>
-                  ))}
-                  <div
-                    className="absolute right-2 -translate-y-1/2 text-[11px] font-bold font-mono text-slate-400 dark:text-slate-500"
-                    style={{ top: `${totalGridHeight}px` }}
-                  >
-                    {String(gridEndHour).padStart(2, '0')}:00
-                  </div>
-
-                  {/* Şu anki saat etiketi */}
-                  {showNowLine && (
-                    <div
-                      className="absolute right-1 -translate-y-1/2 z-30 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black font-mono shadow-sm"
-                      style={{ top: `${nowTopPx}px` }}
-                    >
-                      {nowTimeLabel}
-                    </div>
-                  )}
-                </div>
-
-                {/* 7 Gün Sütunları */}
-                {GUNLER.map((gun) => {
-                  const isExpanded = expandedGun === gun;
-                  const isCollapsed = expandedGun !== null && !isExpanded;
-                  const isToday = gun === todayGun;
-                  const flexGrowVal = getDayFlexGrow(gun, isExpanded);
-                  return (
-                    <div
-                      key={gun}
-                      style={{ flexGrow: flexGrowVal, flexBasis: 0 }}
                       onClick={() => setExpandedGun(isExpanded ? null : gun)}
-                      className={`rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ease-in-out min-w-0 border ${
+                      className={`w-full rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 border ${
                         isExpanded
-                          ? 'border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35 z-10'
+                          ? 'border-sky-500/50 bg-slate-50/40 dark:bg-slate-900/35'
                           : isCollapsed
                           ? 'opacity-70 hover:opacity-100 border-slate-200/70 dark:border-slate-700/50'
                           : isToday
@@ -721,9 +715,9 @@ const HaftalikDersCizelgesi = ({
                     >
                       {renderTimelineDayColumn(gun, { isExpanded, isCollapsed })}
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* MOBİL / TABLET TEK GÜN SEÇİCİLİ SAATLİ ÇİZELGE */}
