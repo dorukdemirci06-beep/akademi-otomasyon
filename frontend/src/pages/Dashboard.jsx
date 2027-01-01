@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Users, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock } from 'lucide-react';
+import { Users, BookOpen, Wallet, ArrowUpRight, TrendingUp, Plus, Trash2, X, Eye, UserPlus, Calendar, Clock, Award } from 'lucide-react';
 import { getOgrenciler, getSiniflar, createSinif, deleteSinif, getSinifOgrencileri, getOnKayitlar, createDersProgrami, deleteDersProgrami, getDersProgrami, getOgretmenler } from '../services/api';
 import { Link } from 'react-router-dom';
 import ConfirmModal from '../components/ConfirmModal';
@@ -55,6 +55,7 @@ const Dashboard = () => {
 
  const [ogrenciCount, setOgrenciCount] = useState(0);
  const [aktifOgrenciCount, setAktifOgrenciCount] = useState(0);
+ const [bursluOgrenciCount, setBursluOgrenciCount] = useState(0);
  const [aktifKontenjanCount, setAktifKontenjanCount] = useState(0);
  const [pasifOgrenciCount, setPasifOgrenciCount] = useState(0);
  const [sinifCount, setSinifCount] = useState(0);
@@ -144,6 +145,7 @@ const Dashboard = () => {
  }, 0);
  setOgrenciCount(ogrenciler.length);
  setAktifOgrenciCount(aktifList.length);
+ setBursluOgrenciCount(aktifList.filter(o => o.burslu_mu).length);
  setAktifKontenjanCount(kontenjanToplam);
  setPasifOgrenciCount(ogrenciler.filter(o => o.durum === 'Pasif').length);
  setSinifCount(siniflar.length);
@@ -342,9 +344,17 @@ const Dashboard = () => {
  <Users className="w-6 h-6" />
  </div>
  </div>
- <div className="mt-4 flex items-center text-xs text-[#2eb82e] font-semibold gap-1">
+ <div className="mt-4 flex items-center justify-between text-xs text-[#2eb82e] font-semibold gap-2">
+ <span className="flex items-center gap-1">
  <TrendingUp className="w-4 h-4 shrink-0" />
  <span>Kayıtlı Öğrenci Listesi →</span>
+ </span>
+ {bursluOgrenciCount > 0 && (
+ <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-1 shrink-0 shadow-sm">
+ <Award className="w-3 h-3" />
+ <span>{bursluOgrenciCount} Burslu</span>
+ </span>
+ )}
  </div>
  </Link>
 
@@ -452,7 +462,20 @@ const Dashboard = () => {
  ) : (
  recentOgrenciler.map((o) => (
  <tr key={o.id} className="hover: dark:hover: transition">
- <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">{o.isim} {o.soyisim}</td>
+ <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+ <div className="flex items-center gap-2">
+ <span>{o.isim} {o.soyisim}</span>
+ {o.burslu_mu && (
+ <span
+   title={`Burslu Branşlar: ${(o.burslu_siniflar || []).join(', ')}`}
+   className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm"
+ >
+   <Award className="w-3 h-3" />
+   <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
+ </span>
+ )}
+ </div>
+ </td>
  <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">{o.telefon || '-'}</td>
  <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400 space-y-0.5 min-w-[220px]">
  <div>
@@ -484,7 +507,15 @@ const Dashboard = () => {
     recentOgrenciler.map((o) => (
       <div key={o.id} className="neo-card p-4 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3 shadow-sm bg-white dark:bg-[#15181e]">
          <div className="flex justify-between items-center border-b pb-2 border-slate-100 dark:border-slate-800/60">
-           <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">{o.isim} {o.soyisim}</span>
+           <span className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-1.5 flex-wrap">
+             <span>{o.isim} {o.soyisim}</span>
+             {o.burslu_mu && (
+               <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full inline-flex items-center gap-0.5 bg-violet-600 text-white shadow-sm">
+                 <Award className="w-2.5 h-2.5" />
+                 <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
+               </span>
+             )}
+           </span>
          </div>
         <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2">
           <div className="flex items-center gap-2">

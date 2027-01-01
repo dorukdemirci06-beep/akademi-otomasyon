@@ -84,6 +84,24 @@ class Ogrenci(Base):
             return [s.sinif.sinif_adi for s in self.siniflar if s.sinif]
         return []
 
+    @property
+    def burslu_siniflar(self):
+        if self.siniflar:
+            return [s.sinif.sinif_adi for s in self.siniflar if bool(s.burslu) and s.sinif]
+        return []
+
+    @property
+    def burslu_mu(self):
+        if self.siniflar:
+            return any(bool(s.burslu) for s in self.siniflar)
+        return False
+
+    @property
+    def tum_siniflar_burslu_mu(self):
+        if self.siniflar:
+            return all(bool(s.burslu) for s in self.siniflar)
+        return False
+
 class SinifKategori(Base):
     __tablename__ = "sinif_kategorileri"
 
@@ -121,6 +139,7 @@ class OgrenciSinif(Base):
     ogrenci_id = Column(Integer, ForeignKey("ogrenciler.id"))
     sinif_id = Column(Integer, ForeignKey("siniflar.id"))
     kalan_ders_hakki = Column(Integer, default=0)
+    burslu = Column(Boolean, default=False)
 
     # İlişkiler
     ogrenci = relationship("Ogrenci", back_populates="siniflar")

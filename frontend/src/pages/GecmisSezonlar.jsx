@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getGecmisSezonlar, getSezonDetay, arsivleSezonSonu, geriAlSezon } from '../services/api';
+import { getGecmisSezonlar, getSezonDetay, arsivleSezonSonu, geriAlSezon, deleteSezonArsivi } from '../services/api';
 import { setArchiveData } from '../services/archiveMode';
 import ConfirmModal from '../components/ConfirmModal';
-import { Archive, Calendar, Users, BookOpen, CreditCard, CheckCircle, AlertCircle, RefreshCw, ChevronRight, Eye, Plus, Database, AlertTriangle, X } from 'lucide-react';
+import { Archive, Calendar, Users, BookOpen, CreditCard, CheckCircle, AlertCircle, RefreshCw, ChevronRight, Eye, Plus, Database, AlertTriangle, X, Award, Trash2 } from 'lucide-react';
 
 export default function GecmisSezonlar({ showToast }) {
   const [sezonlar, setSezonlar] = useState([]);
@@ -62,6 +62,32 @@ export default function GecmisSezonlar({ showToast }) {
   };
 
   const [restoring, setRestoring] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleDeleteArchive = (sezon) => {
+    openConfirm({
+      title: 'Sezon Arşivini Kalıcı Olarak Sil',
+      message: `DİKKAT: "${sezon.sezon_adi}" sezonuna ait arşiv kaydını kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz ve bu arşive ait tüm geçmiş veriler silinir.`,
+      type: 'danger',
+      confirmText: 'Arşivi Kalıcı Sil',
+      requireHold: true,
+      onConfirm: async () => {
+        setDeletingId(sezon.id);
+        try {
+          const res = await deleteSezonArsivi(sezon.id);
+          showToast(res.data?.message || `"${sezon.sezon_adi}" arşivi silindi.`);
+          setSezonlar(prev => prev.filter(s => s.id !== sezon.id));
+          if (selectedSezonId === sezon.id) {
+            setSelectedSezonId(null);
+          }
+        } catch (err) {
+          showToast(err.response?.data?.detail || 'Arşiv silinirken hata oluştu.', 'error');
+        } finally {
+          setDeletingId(null);
+        }
+      }
+    });
+  };
 
   const handleRestore = (id) => {
     openConfirm({
@@ -207,20 +233,30 @@ export default function GecmisSezonlar({ showToast }) {
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {isAdmin && (
-              <button
-                onClick={() => handleRestore(sezonDetay.id)}
-                disabled={restoring}
-                className="px-4 py-2 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-sm font-bold flex items-center gap-2 transition disabled:opacity-50"
-              >
-                {restoring ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                {restoring ? 'Geri Yükleniyor...' : 'Bu Arşivi Geri Yükle'}
-              </button>
+              <>
+                <button
+                  onClick={() => handleRestore(sezonDetay.id)}
+                  disabled={restoring || deletingId === sezonDetay.id}
+                  className="px-4 py-2 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-sm font-bold flex items-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                >
+                  {restoring ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                  {restoring ? 'Geri Yükleniyor...' : 'Bu Arşivi Geri Yükle'}
+                </button>
+                <button
+                  onClick={() => handleDeleteArchive(sezonDetay)}
+                  disabled={restoring || deletingId === sezonDetay.id}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold flex items-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {deletingId === sezonDetay.id ? 'Siliniyor...' : 'Arşivi Sil'}
+                </button>
+              </>
             )}
             <button
               onClick={() => setSelectedSezonId(null)}
-              className="neo-button px-4 py-2 rounded-xl text-sm font-bold text-slate-600"
+              className="neo-button px-4 py-2 rounded-xl text-sm font-bold text-slate-600 cursor-pointer"
             >
               Sezon Listesine Dön
             </button>
@@ -249,9 +285,27 @@ export default function GecmisSezonlar({ showToast }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                  {data.ogrenciler?.map((o, i) => (
+                  {data.ogrenciler?.map((o, i) => {
+                    const bursluSiniflar = (data.ogrenci_siniflar || [])
+                      .filter(os => os.ogrenci_id === o.id && os.burslu)
+                      .map(os => data.siniflar?.find(s => s.id === os.sinif_id)?.sinif_adi)
+                      .filter(Boolean);
+                    return (
                     <tr key={i} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-                      <td className="py-3 font-bold">{o.isim} {o.soyisim}</td>
+                      <td className="py-3 font-bold">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{o.isim} {o.soyisim}</span>
+                          {bursluSiniflar.length > 0 && (
+                            <span
+                              title={`Burslu Branşlar: ${bursluSiniflar.join(', ')}`}
+                              className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm"
+                            >
+                              <Award className="w-3 h-3" />
+                              <span>Burslu</span>
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-3 text-slate-500">{o.tc || '-'} / {o.telefon || '-'}</td>
                       <td className="py-3 text-slate-500">{o.kayit_tarihi ? new Date(o.kayit_tarihi).toLocaleDateString('tr-TR') : '-'}</td>
                       <td className="py-3">
@@ -260,7 +314,8 @@ export default function GecmisSezonlar({ showToast }) {
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {(!data.ogrenciler || data.ogrenciler.length === 0) && (
                     <tr><td colSpan="4" className="py-8 text-center text-slate-400">Öğrenci bulunamadı.</td></tr>
                   )}
@@ -310,14 +365,25 @@ export default function GecmisSezonlar({ showToast }) {
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                   {data.odemeler?.map((od, i) => {
                     const ogr = data.ogrenciler?.find(o => o.id === od.ogrenci_id);
+                    const isBurslu = od.odeme_turu === 'Burslu' || od.odeme_yontemi === 'Burslu';
                     return (
                       <tr key={i} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
                         <td className="py-3 font-bold">{ogr ? `${ogr.isim} ${ogr.soyisim}` : 'Bilinmeyen'}</td>
                         <td className="py-3 text-slate-500">{od.tarih ? new Date(od.tarih).toLocaleDateString('tr-TR') : '-'}</td>
-                        <td className="py-3 font-bold">{od.tutar} ₺</td>
+                        <td className={`py-3 font-bold ${isBurslu ? 'text-violet-600 dark:text-violet-400' : ''}`}>
+                          {isBurslu ? 'Burslu (0 ₺)' : `${od.tutar} ₺`}
+                        </td>
                         <td className="py-3 text-xs">
-                          <span className={`px-2 py-1 rounded-md mr-2 ${od.durum === 'Ödendi' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{od.durum}</span>
-                          <span className="text-slate-500">{od.odeme_yontemi || '-'}</span>
+                          {isBurslu ? (
+                            <span className="px-2 py-0.5 rounded-full bg-violet-600 text-white font-bold inline-flex items-center gap-1">
+                              <Award className="w-3 h-3" /> Burslu{od.sinif_adi ? ` • ${od.sinif_adi}` : ''}
+                            </span>
+                          ) : (
+                            <>
+                              <span className={`px-2 py-1 rounded-md mr-2 ${od.durum === 'Ödendi' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{od.durum}</span>
+                              <span className="text-slate-500">{od.odeme_yontemi || '-'}</span>
+                            </>
+                          )}
                         </td>
                       </tr>
                     );
@@ -366,6 +432,17 @@ export default function GecmisSezonlar({ showToast }) {
             </div>
           )}
         </div>
+
+        <ConfirmModal
+          isOpen={confirmModal.isOpen}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          type={confirmModal.type}
+          confirmText={confirmModal.confirmText}
+          requireHold={confirmModal.requireHold}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+        />
       </div>
     );
   }
@@ -429,14 +506,24 @@ export default function GecmisSezonlar({ showToast }) {
                   <Eye className="w-4 h-4" /> Sistemi Bu Arşiv Modunda İncele
                 </button>
                 {isAdmin && (
-                  <button
-                    onClick={() => handleRestore(sezon.id)}
-                    disabled={restoring}
-                    className="w-full px-4 py-2.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition disabled:opacity-50"
-                  >
-                    {restoring ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                    {restoring ? 'Geri Yükleniyor...' : 'Sistemi Bu Arşive Geri Döndür'}
-                  </button>
+                  <>
+                    <button
+                      onClick={() => handleRestore(sezon.id)}
+                      disabled={restoring || deletingId === sezon.id}
+                      className="w-full px-4 py-2.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      {restoring ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                      {restoring ? 'Geri Yükleniyor...' : 'Sistemi Bu Arşive Geri Döndür'}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteArchive(sezon)}
+                      disabled={restoring || deletingId === sezon.id}
+                      className="w-full px-4 py-2.5 bg-red-600/10 hover:bg-red-600 text-red-600 dark:text-red-400 hover:text-white border border-red-500/30 hover:border-transparent rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {deletingId === sezon.id ? 'Siliniyor...' : 'Arşivi Kalıcı Olarak Sil'}
+                    </button>
+                  </>
                 )}
               </div>
             </div>

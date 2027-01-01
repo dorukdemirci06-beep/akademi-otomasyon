@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Wallet, PlusCircle, CheckCircle, CreditCard, ArrowDownRight, ArrowUpDown, 
- Calendar, BookOpen, AlertTriangle, ChevronRight, ChevronDown, Info, Clock, Trash2, X, FileText, Check, Edit, RotateCcw, Search, Sparkles, MessageCircle } from 'lucide-react';
-import { getOgrenciler, createOdeme, getOgrenciSiniflar, getOdemeler, odemeTahsilEt, updateOdeme, deleteOdeme, odemeGeriAl } from '../services/api';
+ Calendar, BookOpen, AlertTriangle, ChevronRight, ChevronDown, Info, Clock, Trash2, X, FileText, Check, Edit, RotateCcw, Search, Sparkles, MessageCircle, Award } from 'lucide-react';
+import { getOgrenciler, createOdeme, getOgrenciSiniflar, getOdemeler, odemeTahsilEt, updateOdeme, deleteOdeme, odemeGeriAl, updateOgrenciSinifBurs } from '../services/api';
 import { useLocation } from 'react-router-dom';
 import CustomDatePicker from '../components/CustomDatePicker';
 import ConfirmModal from '../components/ConfirmModal';
@@ -70,6 +70,8 @@ const Finans = () => {
 
  // Öğrenci Detay Modalı State
  const [selectedOgrenci, setSelectedOgrenci] = useState(null);
+ const [selectedOgrenciSiniflari, setSelectedOgrenciSiniflari] = useState([]);
+ const [selectedOgrenciSinifLoading, setSelectedOgrenciSinifLoading] = useState(false);
  const [modalTab, setModalTab] = useState('tumu'); // 'tumu' | 'bekleyenler' | 'odenenler'
  
  // Modal içi hızlı tahsilat dialog state
@@ -124,6 +126,57 @@ const Finans = () => {
  setActiveMainTab('tahsilatlar');
  }
  }, [kasaStartDate, kasaEndDate]);
+
+ const fetchSelectedOgrenciSiniflari = async (ogrenciId) => {
+ if (!ogrenciId) {
+ setSelectedOgrenciSiniflari([]);
+ return;
+ }
+ try {
+ setSelectedOgrenciSinifLoading(true);
+ const res = await getOgrenciSiniflar(ogrenciId, true);
+ setSelectedOgrenciSiniflari(res.data || []);
+ } catch (err) {
+ console.error('Modal öğrenci dersleri getirilemedi:', err);
+ setSelectedOgrenciSiniflari([]);
+ } finally {
+ setSelectedOgrenciSinifLoading(false);
+ }
+ };
+
+ useEffect(() => {
+ if (selectedOgrenci?.id) {
+ fetchSelectedOgrenciSiniflari(selectedOgrenci.id);
+ } else {
+ setSelectedOgrenciSiniflari([]);
+ }
+ }, [selectedOgrenci?.id]);
+
+ const handleToggleSinifBurs = (sinifItem) => {
+ const nextBurslu = !sinifItem.burslu;
+ openConfirm({
+ title: nextBurslu ? 'Branşı Burslu İşaretle' : 'Branş Bursunu Kaldır',
+ message: nextBurslu
+ ? `"${selectedOgrenci.isim} ${selectedOgrenci.soyisim}" öğrencisini "${sinifItem.sinif_adi}" dersinde BURSLU olarak işaretlemek istiyor musunuz?`
+ : `"${selectedOgrenci.isim} ${selectedOgrenci.soyisim}" öğrencisinin "${sinifItem.sinif_adi}" dersindeki burs durumunu kaldırmak istiyor musunuz?`,
+ type: nextBurslu ? 'info' : 'warning',
+ confirmText: nextBurslu ? 'Evet, Burslu Yap' : 'Evet, Bursu Kaldır',
+ onConfirm: async () => {
+ try {
+ await updateOgrenciSinifBurs(sinifItem.id, nextBurslu);
+ setSelectedOgrenciSiniflari(prev => prev.map(item => item.id === sinifItem.id ? { ...item, burslu: nextBurslu } : item));
+ showToast(nextBurslu ? `🏅 "${sinifItem.sinif_adi}" dersi burslu olarak işaretlendi.` : `✅ "${sinifItem.sinif_adi}" dersinin burs durumu kaldırıldı.`);
+ await fetchOgrencilerVeOdemeler(selectedOgrenci.id, true);
+ if (String(odemeData.ogrenci_id) === String(selectedOgrenci.id)) {
+ const res = await getOgrenciSiniflar(selectedOgrenci.id, true);
+ setOgrenciSiniflari(res.data || []);
+ }
+ } catch (err) {
+ showToast('❌ Burs durumu güncellenemedi: ' + (err.response?.data?.detail || err.message));
+ }
+ }
+ });
+ };
 
  // Taksit sayısı veya başlangıç tarihi değiştiğinde taksit tarihlerini otomatik hesapla
  useEffect(() => {
@@ -298,7 +351,57 @@ const Finans = () => {
 
  const handleOdemeSubmit = async (e) => {
  e.preventDefault();
- if (!odemeData.ogrenci_id || !odemeData.tutar) {
+ const isBursluMode = odemeData.odeme_turu === 'Burslu';
+ if (!odemeData.ogrenci_id) {
+ showToast('⚠️ Lütfen öğrenci seçiniz.');
+ return;
+ }
+ if (isBursluMode) {
+ if (!odemeData.sinif_adi) {
+ showToast('⚠️ Burslu kayıt için lütfen burs uygulanacak ders / branşı seçiniz.');
+ return;
+ }
+ const targetStudentId = Number(odemeData.ogrenci_id);
+ try {
+ await createOdeme({
+ ogrenci_id: targetStudentId,
+ tutar: 0,
+ odeme_turu: 'Burslu',
+ odeme_periyodu: 'Burslu',
+ taksit_sayisi: 1,
+ tarih: odemeData.tarih,
+ odeme_yontemi: 'Burslu',
+ durum: 'Ödendi',
+ sinif_adi: odemeData.sinif_adi,
+ eklenecek_ders_hakki: Number(odemeData.eklenecek_ders_hakki || 0),
+ aciklama: odemeData.aciklama || null,
+ });
+ showToast('🏅 Burslu ders kaydı başarıyla işlendi! Detaylar açılıyor...');
+ setOdemeData({
+ ogrenci_id: '',
+ sinif_adi: '',
+ eklenecek_ders_hakki: 0,
+ tutar: '',
+ odeme_turu: 'Kurs Ücreti',
+ odeme_periyodu: 'Aylık',
+ taksit_sayisi: 1,
+ tarih: getTodayString(),
+ odeme_yontemi: 'Nakit',
+ durum: 'Ödendi',
+ aciklama: '',
+ });
+ setTaksitTutarlari(['']);
+ setOgrenciSiniflari([]);
+ setModalTab('tumu');
+ await fetchOgrencilerVeOdemeler(targetStudentId);
+ await fetchSelectedOgrenciSiniflari(targetStudentId);
+ } catch (err) {
+ const detail = err.response?.data?.detail || 'Burslu kayıt işlemi başarısız.';
+ showToast(`❌ Hata: ${detail}`);
+ }
+ return;
+ }
+ if (!odemeData.tutar) {
  showToast('⚠️ Lütfen öğrenci ve tutar giriniz.');
  return;
  }
@@ -446,6 +549,9 @@ const Finans = () => {
  try {
  await deleteOdeme(odemeId);
  fetchOgrencilerVeOdemeler(null, true);
+ if (selectedOgrenci?.id) {
+ fetchSelectedOgrenciSiniflari(selectedOgrenci.id);
+ }
  } catch (err) {
  fetchOgrencilerVeOdemeler(null, true);
  showToast('❌ Silme hatası: ' + (err.response?.data?.detail || err.message));
@@ -512,6 +618,7 @@ const Finans = () => {
  if (vadeFilter === 'gecikmis' && !o.gecikmis_odeme_var_mi) return false;
  if (vadeFilter === 'yaklasan' && !o.yaklasan_odeme_var_mi) return false;
  if (vadeFilter === 'bekleyen' && o.bekleyen_odeme_sayisi === 0) return false;
+ if (vadeFilter === 'burslu' && !o.burslu_mu) return false;
  if (vadeFilter === 'sorunsuz' && o.bekleyen_odeme_sayisi > 0) return false;
 
  if (!searchTerm.trim()) return true;
@@ -520,7 +627,8 @@ const Finans = () => {
  const phone = (o.telefon || '').toLowerCase();
  const tc = (o.tc || '').toLowerCase();
  const classes = (o.sinif_isimleri || []).join(' ').toLowerCase();
- return name.includes(term) || String(o.id) === term || phone.includes(term) || tc.includes(term) || classes.includes(term);
+ const bursMatch = o.burslu_mu && ('burslu'.includes(term) || (o.burslu_siniflar || []).join(' ').toLowerCase().includes(term));
+ return name.includes(term) || String(o.id) === term || phone.includes(term) || tc.includes(term) || classes.includes(term) || bursMatch;
  });
 
  const selectedFormOgrenci = ogrenciler.find(o => String(o.id) === String(odemeData.ogrenci_id));
@@ -540,8 +648,12 @@ const Finans = () => {
  if (ogrenciId) {
  try {
  setSinifLoading(true);
- const res = await getOgrenciSiniflar(ogrenciId);
- setOgrenciSiniflari(res.data || []);
+ const res = await getOgrenciSiniflar(ogrenciId, true);
+ const fetchedSiniflar = res.data || [];
+ setOgrenciSiniflari(fetchedSiniflar);
+ if (fetchedSiniflar.length === 1) {
+ setOdemeData(prev => prev.odeme_turu === 'Burslu' ? { ...prev, sinif_adi: fetchedSiniflar[0].sinif_adi } : prev);
+ }
  } catch (err) {
  console.error('Öğrenci dersleri getirilemedi:', err);
  } finally {
@@ -768,6 +880,11 @@ const Finans = () => {
  >
  <div className="flex items-center gap-2 truncate">
  <span className="truncate">{o.isim} {o.soyisim}</span>
+ {o.burslu_mu && (
+ <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-600 text-white shrink-0">
+ Burslu
+ </span>
+ )}
  {o.telefon && <span className="text-[11px] text-slate-500 font-normal shrink-0">({o.telefon})</span>}
  </div>
  <span className="text-[#2eb82e] px-2 py-0.5 rounded font-mono border shrink-0 ml-2">
@@ -781,20 +898,81 @@ const Finans = () => {
  )}
  </div>
 
+  {/* Ödeme Türü */}
+  <div>
+  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Ödeme Türü *</label>
+  <div className="grid grid-cols-3 gap-2">
+  <button
+  type="button"
+  onClick={() => setOdemeData({ ...odemeData, odeme_turu: 'Kurs Ücreti' })}
+  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+  odemeData.odeme_turu === 'Kurs Ücreti'
+  ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-sm border-transparent'
+  : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+  }`}
+  >
+  <span>🎓 Kurs</span>
+  </button>
+  <button
+  type="button"
+  onClick={() => {
+    setOdemeData((prev) => ({
+      ...prev,
+      odeme_turu: 'Burslu',
+      tutar: '0',
+      taksit_sayisi: 1,
+      sinif_adi: prev.sinif_adi || (ogrenciSiniflari.length === 1 ? ogrenciSiniflari[0].sinif_adi : '')
+    }));
+    setTaksitTutarlari(['']);
+  }}
+  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+  odemeData.odeme_turu === 'Burslu'
+  ? 'bg-gradient-to-r from-violet-500 to-purple-600 text-white shadow-sm border-transparent'
+  : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+  }`}
+  >
+  <span>🏅 Burslu</span>
+  </button>
+  <button
+  type="button"
+  onClick={() => setOdemeData({ ...odemeData, odeme_turu: 'Diğer' })}
+  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+  odemeData.odeme_turu === 'Diğer'
+  ? 'bg-gradient-to-r from-sky-500 to-sky-600 text-white shadow-sm border-transparent'
+  : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+  }`}
+  >
+  <span>📦 Diğer</span>
+  </button>
+  </div>
+  </div>
+
  {/* Seçilen Öğrenciye Kayıtlı Ders Seçeneği */}
  {odemeData.ogrenci_id && (
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
- <span>Ödeme Yapılan Ders / Branş</span>
- <span className="text-[10px] text-slate-400 font-normal">(İsteğe Bağlı)</span>
+ <span>{odemeData.odeme_turu === 'Burslu' ? 'Burs Uygulanacak Ders / Branş *' : 'Ödeme Yapılan Ders / Branş'}</span>
+ <span className={`text-[10px] font-normal ${odemeData.odeme_turu === 'Burslu' ? 'text-violet-500 font-bold' : 'text-slate-400'}`}>
+ {odemeData.odeme_turu === 'Burslu' ? '(Zorunlu)' : '(İsteğe Bağlı)'}
+ </span>
  </label>
+ {odemeData.odeme_turu === 'Burslu' && !sinifLoading && ogrenciSiniflari.length === 0 ? (
+ <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
+ <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+ <span>Bu öğrencinin kayıtlı dersi bulunmuyor. Burs tanımlamak için önce <strong>Kayıt</strong> veya <strong>Sınıflar</strong> ekranından öğrenciyi bir derse ekleyin.</span>
+ </div>
+ ) : (
  <SearchableSelect
  value={odemeData.sinif_adi}
  onChange={(val) => setOdemeData({ ...odemeData, sinif_adi: val })}
- options={ogrenciSiniflari.map(s => ({ value: s.sinif_adi, label: `${s.sinif_adi} (Mevcut Hak: ${s.kalan_ders_hakki} Ders)` }))}
- placeholder="-- Genel Ödeme / Cari Bakiye --"
+ options={ogrenciSiniflari.map(s => ({
+   value: s.sinif_adi,
+   label: `${s.sinif_adi} (Mevcut Hak: ${s.kalan_ders_hakki} Ders)${s.burslu ? ' • 🏅 Burslu' : ''}`
+ }))}
+ placeholder={odemeData.odeme_turu === 'Burslu' ? '-- Burslu Ders / Branş Seçin --' : '-- Genel Ödeme / Cari Bakiye --'}
  searchPlaceholder="Ders ara..."
  />
+ )}
  </div>
  )}
 
@@ -817,12 +995,34 @@ const Finans = () => {
 
  <div>
  <CustomDatePicker
- label="Ödeme Alınan Tarih (1. Vade) *"
+ label={odemeData.odeme_turu === 'Burslu' ? 'Burs / İşlem Tarihi *' : 'Ödeme Alınan Tarih (1. Vade) *'}
  value={odemeData.tarih}
  onChange={(newDate) => setOdemeData({ ...odemeData, tarih: newDate })}
  />
  </div>
 
+ {/* Burslu Bilgilendirme ve Açıklama Alanı */}
+ {odemeData.odeme_turu === 'Burslu' ? (
+ <>
+ <div className="p-3 rounded-xl flex items-start gap-2.5 text-xs bg-violet-50 dark:bg-violet-500/10 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-500/25 shadow-sm">
+ <Award className="w-4 h-4 text-violet-500 shrink-0 mt-0.5" />
+ <span>
+ Seçilen branş <strong>Burslu (₺0,00)</strong> olarak kaydedilir. Kasa bakiyesine eklenmez ve gelecek vade/alacak oluşturulmaz. Ders hakkı normal öğrenciler gibi tanımlanıp yoklamada düşer.
+ </span>
+ </div>
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Burs Açıklaması / Notu (İsteğe Bağlı)</label>
+ <input
+ type="text"
+ placeholder="Örn: Başarı Bursu, Kurum Bursu..."
+ value={odemeData.aciklama}
+ onChange={(e) => setOdemeData({ ...odemeData, aciklama: e.target.value })}
+ className="w-full px-3.5 py-2.5 neo-input w-full rounded-full text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500 placeholder-slate-400"
+ />
+ </div>
+ </>
+ ) : (
+ <>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Ödenecek Toplam Tutar (₺) *</label>
  <input
@@ -836,35 +1036,6 @@ const Finans = () => {
  className="w-full px-3.5 py-2.5 neo-input w-full rounded-full text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#2eb82e] placeholder-slate-400 dark:placeholder-slate-500"
  />
  </div>
-
-  {/* Ödeme Türü */}
-  <div>
-  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Ödeme Türü *</label>
-  <div className="grid grid-cols-2 gap-2">
-  <button
-  type="button"
-  onClick={() => setOdemeData({ ...odemeData, odeme_turu: 'Kurs Ücreti' })}
-  className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-  odemeData.odeme_turu === 'Kurs Ücreti'
-  ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-sm border-transparent'
-  : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-  }`}
-  >
-  <span>🎓 Kurs Ücreti</span>
-  </button>
-  <button
-  type="button"
-  onClick={() => setOdemeData({ ...odemeData, odeme_turu: 'Diğer' })}
-  className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-  odemeData.odeme_turu === 'Diğer'
-  ? 'bg-gradient-to-r from-sky-500 to-sky-600 text-white shadow-sm border-transparent'
-  : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-  }`}
-  >
-  <span>📦 Diğer</span>
-  </button>
-  </div>
-  </div>
 
  {/* Diğer Seçildiyse Açıklama Inputu */}
  {odemeData.odeme_turu === 'Diğer' && (
@@ -1014,13 +1185,28 @@ const Finans = () => {
  searchPlaceholder="Yöntem ara..."
  />
  </div>
+ </>
+ )}
 
  <button
  type="submit"
- className="w-full py-3 text-white font-bold text-sm rounded-full -emerald-900/30 transition mt-2 flex items-center justify-center gap-2 neo-button-primary"
+ className={`w-full py-3 text-white font-bold text-sm rounded-full transition mt-2 flex items-center justify-center gap-2 cursor-pointer ${
+   odemeData.odeme_turu === 'Burslu'
+     ? 'bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-700 hover:to-purple-700 shadow-md'
+     : '-emerald-900/30 neo-button-primary'
+ }`}
  >
- <CheckCircle className="w-4 h-4" />
- <span>Ödemeyi İşle</span>
+ {odemeData.odeme_turu === 'Burslu' ? (
+   <>
+     <Award className="w-4 h-4" />
+     <span>Burslu Kaydı İşle</span>
+   </>
+ ) : (
+   <>
+     <CheckCircle className="w-4 h-4" />
+     <span>Ödemeyi İşle</span>
+   </>
+ )}
  </button>
  </form>
  </div>
@@ -1093,6 +1279,7 @@ const Finans = () => {
    { value: 'gecikmis', label: 'Vadesi Gecikenler' },
    { value: 'yaklasan', label: 'Vadesi Yaklaşanlar (7 Gün)' },
    { value: 'bekleyen', label: 'Ödeme Bekleyenler' },
+   { value: 'burslu', label: '🏅 Burslu Öğrenciler' },
    { value: 'sorunsuz', label: 'Sorunsuz / Borçsuz' }
  ]}
  placeholder="-- Vade Filtresi --"
@@ -1118,25 +1305,25 @@ const Finans = () => {
  </div>
  </div>
 
- <div className="hidden md:block overflow-x-auto">
+ <div className="hidden md:block w-full">
  <table className="w-full text-left border-collapse">
  <thead>
  <tr className="border-b text-xs font-bold text-slate-400 tracking-wider">
- <th className="py-3 px-4">ADI SOYADI</th>
- <th className="py-3 px-4">SON ÖDEME TARİHİ</th>
- {isAdmin && <th className="py-3 px-4">CARİ BAKİYE</th>}
- <th className="py-3 px-4">TAHSİLAT / VADE DURUMU</th>
- <th className="py-3 px-4 text-right">İŞLEM</th>
+ <th className="py-3 px-3">ADI SOYADI</th>
+ <th className="py-3 px-3">SON ÖDEME TARİHİ</th>
+ {isAdmin && <th className="py-3 px-3">CARİ BAKİYE</th>}
+ <th className="py-3 px-3">TAHSİLAT / VADE DURUMU</th>
+ <th className="py-3 px-3 text-right">İŞLEM</th>
  </tr>
  </thead>
  <tbody className="divide-y divide-slate-700/60 text-sm">
  {loading ? (
  <tr>
- <td colSpan={isAdmin ? 6 : 5} className="text-center py-8 text-slate-400">Yükleniyor...</td>
+ <td colSpan={isAdmin ? 5 : 4} className="text-center py-8 text-slate-400">Yükleniyor...</td>
  </tr>
  ) : sortedOgrenciler.length === 0 ? (
  <tr>
- <td colSpan={isAdmin ? 6 : 5} className="text-center py-8 text-slate-400">Öğrenci bulunamadı.</td>
+ <td colSpan={isAdmin ? 5 : 4} className="text-center py-8 text-slate-400">Öğrenci bulunamadı.</td>
  </tr>
  ) : (
  sortedOgrenciler.map((o) => {
@@ -1156,8 +1343,17 @@ const Finans = () => {
  : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
  }`}
  >
- <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+ <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 flex items-center flex-wrap gap-2">
  <span>{o.isim} {o.soyisim}</span>
+ {o.burslu_mu && (
+ <span
+   title={`Burslu Branşlar: ${(o.burslu_siniflar || []).join(', ')}`}
+   className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm"
+ >
+   <Award className="w-3 h-3" />
+   <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
+ </span>
+ )}
  {isOverdue && (
  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 -transparent animate-pulse bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm">
  <AlertTriangle className="w-3 h-3 text-white" />
@@ -1185,6 +1381,11 @@ const Finans = () => {
  <span className="text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 transition-colors text-white border-transparent shadow-sm">
  <Clock className="w-3.5 h-3.5" />
  <span>Ödeme Yaklaşıyor ({o.yaklasan_gun_sayisi} Gün Kaldı)</span>
+ </span>
+ ) : o.tum_siniflar_burslu_mu && bakiye === 0 ? (
+ <span className="text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-violet-600 hover:bg-violet-700 transition-colors text-white border-transparent shadow-sm">
+ <Award className="w-3.5 h-3.5" />
+ <span>Burslu</span>
  </span>
  ) : bakiye > 0 ? (
  <span className="text-[#2eb82e] -transparent text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm">
@@ -1240,8 +1441,14 @@ const Finans = () => {
         >
           <div className="flex justify-between items-start border-b pb-2 border-slate-100 dark:border-slate-800/60">
             <div className="flex flex-col">
-              <span className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-1.5">
+              <span className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center flex-wrap gap-1.5">
                 {o.isim} {o.soyisim}
+                {o.burslu_mu && (
+                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm">
+                    <Award className="w-3 h-3" />
+                    <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
+                  </span>
+                )}
                 {isOverdue && (
                   <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-1 -transparent animate-pulse bg-rose-600 text-white shadow-sm">
                     <AlertTriangle className="w-3 h-3" />
@@ -1278,6 +1485,10 @@ const Finans = () => {
               ) : isApproaching ? (
                 <span className="text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-amber-500 text-white shadow-sm">
                   <Clock className="w-3 h-3" /> Yaklaşıyor ({o.yaklasan_gun_sayisi} Gün)
+                </span>
+              ) : o.tum_siniflar_burslu_mu && bakiye === 0 ? (
+                <span className="text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm">
+                  <Award className="w-3 h-3" /> Burslu
                 </span>
               ) : bakiye > 0 ? (
                 <span className="text-[#2eb82e] -transparent text-[11px] px-2 py-0.5 rounded font-extrabold inline-flex items-center gap-1 bg-[#2eb82e] text-white shadow-sm">
@@ -1368,12 +1579,18 @@ const Finans = () => {
                    <span className="text-slate-600 dark:text-slate-300">{p.aciklama || p.odeme_turu || 'Kurs Ücreti'}</span>
                  </td>
                  <td className="py-3.5 px-4">
-                   <span className="px-2 py-1 rounded font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px]">
-                     {p.odeme_yontemi || 'Nakit'}
+                   <span className={`px-2 py-1 rounded font-bold text-[10px] ${
+                     p.odeme_turu === 'Burslu' || p.odeme_yontemi === 'Burslu'
+                       ? 'bg-violet-600 text-white'
+                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                   }`}>
+                     {p.odeme_turu === 'Burslu' ? '🏅 Burslu' : (p.odeme_yontemi || 'Nakit')}
                    </span>
                  </td>
-                 <td className="py-3.5 px-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400 text-sm">
-                   ₺{formatTL(p.tutar)}
+                 <td className={`py-3.5 px-4 text-right font-extrabold text-sm ${
+                   p.odeme_turu === 'Burslu' ? 'text-violet-600 dark:text-violet-400' : 'text-emerald-600 dark:text-emerald-400'
+                 }`}>
+                   {p.odeme_turu === 'Burslu' ? 'Burslu (₺0)' : `₺${formatTL(p.tutar)}`}
                  </td>
                </tr>
              );
@@ -1401,8 +1618,14 @@ const Finans = () => {
  <CreditCard className="w-5 h-5 text-[#0284c7]" />
  <span>Öğrenci Ödeme & Taksit Detayları</span>
  </h2>
- <p className="text-xs text-slate-400 mt-0.5">
+ <p className="text-xs text-slate-400 mt-0.5 flex items-center flex-wrap gap-2">
  <strong>{selectedOgrenci.isim} {selectedOgrenci.soyisim}</strong>
+ {selectedOgrenci.burslu_mu && (
+ <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm">
+ <Award className="w-3 h-3" />
+ <span>{selectedOgrenci.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu Branşlar: ${(selectedOgrenci.burslu_siniflar || []).join(', ')}`}</span>
+ </span>
+ )}
  </p>
  </div>
  <button
@@ -1449,6 +1672,52 @@ const Finans = () => {
  )}
  </div>
  </div>
+
+ {/* Öğrenci Branşları & Burs Yönetimi Şeridi */}
+ {!selectedOgrenciSinifLoading && selectedOgrenciSiniflari.length > 0 && (
+ <div className="px-5 py-3 border-b bg-slate-50/60 dark:bg-slate-800/30 flex flex-wrap items-center gap-2 text-xs">
+ <span className="font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mr-1">
+ <BookOpen className="w-3.5 h-3.5 text-violet-500" />
+ <span>Kayıtlı Branşlar & Burs:</span>
+ </span>
+ {selectedOgrenciSiniflari.map((s) => (
+ <div
+ key={s.id}
+ className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold transition ${
+ s.burslu
+ ? 'bg-violet-500/15 border-violet-500/40 text-violet-700 dark:text-violet-300'
+ : 'bg-white dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+ }`}
+ >
+ <span>{s.sinif_adi}</span>
+ <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black text-white ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600' : 'bg-[#2eb82e]'}`}>
+ {s.kalan_ders_hakki} Hak
+ </span>
+ {s.burslu ? (
+ <button
+ type="button"
+ onClick={() => handleToggleSinifBurs(s)}
+ title="Bu branştaki burs durumunu kaldır"
+ className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 hover:bg-rose-600 text-white transition inline-flex items-center gap-1 cursor-pointer"
+ >
+ <Award className="w-3 h-3" />
+ <span>Burslu</span>
+ <X className="w-2.5 h-2.5 ml-0.5" />
+ </button>
+ ) : (
+ <button
+ type="button"
+ onClick={() => handleToggleSinifBurs(s)}
+ title="Bu branşı burslu olarak işaretle"
+ className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-slate-700 hover:bg-violet-600 hover:text-white text-slate-600 dark:text-slate-300 transition cursor-pointer"
+ >
+ Burslu Yap
+ </button>
+ )}
+ </div>
+ ))}
+ </div>
+ )}
 
  {/* Modal Tabs Header */}
  <div className="flex flex-wrap border-b px-5 gap-1">
@@ -1708,18 +1977,29 @@ const Finans = () => {
  </tr>
  </thead>
  <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60 font-semibold text-slate-700 dark:text-slate-200">
- {studentOdenenler.map((p) => (
+ {studentOdenenler.map((p) => {
+ const isBursluPayment = p.odeme_turu === 'Burslu';
+ return (
  <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
  <td className="py-3 px-3.5 font-bold">
  {p.tarih ? new Date(p.tarih).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'}
  </td>
  <td className="py-3 px-3.5">{p.aciklama || (p.taksit_no ? `${p.taksit_no}. Taksit` : 'Ödeme')}</td>
- <td className="py-3 px-3.5 font-bold text-emerald-600 dark:text-emerald-400">₺{formatTL(p.tutar)}</td>
- <td className="py-3 px-3.5 text-slate-400">{p.odeme_turu || 'Kurs Ücreti'}</td>
+ <td className={`py-3 px-3.5 font-bold ${isBursluPayment ? 'text-violet-600 dark:text-violet-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+ {isBursluPayment ? 'Burslu (₺0)' : `₺${formatTL(p.tutar)}`}
+ </td>
+ <td className="py-3 px-3.5 text-slate-400">
+ {isBursluPayment ? (
+ <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-1">
+ <Award className="w-3 h-3" /> Burslu
+ </span>
+ ) : (p.odeme_turu || 'Kurs Ücreti')}
+ </td>
  <td className="py-3 px-3.5 text-slate-700 dark:text-slate-300">{p.odeme_yontemi || 'Nakit'}</td>
  <td className="py-3 px-3.5 text-slate-400">{p.odeme_periyodu || 'Aylık'}</td>
  <td className="py-3 px-3.5 text-slate-400">{p.sinif_adi || 'Genel'}</td>
  <td className="py-3 px-3.5 text-right space-x-1 whitespace-nowrap">
+ {!isBursluPayment && (
  <button
  onClick={() => handleOdemeGeriAl(p)}
  className="p-1 text-slate-400 hover:text-sky-400 transition cursor-pointer"
@@ -1727,6 +2007,7 @@ const Finans = () => {
  >
  <RotateCcw className="w-3.5 h-3.5" />
  </button>
+ )}
  <button
  onClick={() => handleOpenEditModal(p)}
  className="p-1 text-slate-400 hover:text-sky-400 transition"
@@ -1743,7 +2024,8 @@ const Finans = () => {
  </button>
  </td>
  </tr>
- ))}
+ );
+ })}
  </tbody>
  </table>
  </div>
@@ -1822,7 +2104,8 @@ const Finans = () => {
  options={[
    { value: 'Nakit', label: 'Nakit' },
    { value: 'Kredi Kartı', label: 'Kredi Kartı' },
-   { value: 'Havale/EFT', label: 'Havale/EFT' }
+   { value: 'Havale/EFT', label: 'Havale/EFT' },
+   ...(editingOdeme.odeme_yontemi === 'Burslu' ? [{ value: 'Burslu', label: '🏅 Burslu' }] : [])
  ]}
  placeholder="-- Ödeme Yöntemi --"
  searchPlaceholder="Yöntem ara..."

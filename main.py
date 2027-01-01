@@ -210,6 +210,14 @@ def ensure_schema_columns():
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS kategori VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS ogretmen_adi VARCHAR;"))
             conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS derslik_id INTEGER;"))
+            if engine.dialect.name == "sqlite":
+                os_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(ogrenci_sinif)")).fetchall()]
+                if "burslu" not in os_cols:
+                    conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN burslu BOOLEAN DEFAULT 0;"))
+                conn.execute(text("UPDATE ogrenci_sinif SET burslu = 0 WHERE burslu IS NULL;"))
+            else:
+                conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN IF NOT EXISTS burslu BOOLEAN DEFAULT FALSE;"))
+                conn.execute(text("UPDATE ogrenci_sinif SET burslu = FALSE WHERE burslu IS NULL;"))
             conn.execute(text("UPDATE odemeler SET akademi_adi = ogrenciler.akademi_adi FROM ogrenciler WHERE odemeler.ogrenci_id = ogrenciler.id AND odemeler.akademi_adi IS DISTINCT FROM ogrenciler.akademi_adi;"))
             conn.execute(text("""
                 INSERT INTO odemeler (ogrenci_id, tutar, tarih, odeme_yontemi, odeme_turu, durum, odeme_periyodu, taksit_sayisi, taksit_no, aciklama, akademi_adi)
@@ -579,6 +587,7 @@ def get_ogrenci_siniflar(
             ogrenci_id=item.ogrenci_id,
             sinif_id=item.sinif_id,
             kalan_ders_hakki=item.kalan_ders_hakki,
+            burslu=bool(item.burslu),
             sinif_adi=sinif_adi
         ))
     return res
@@ -641,7 +650,36 @@ def kaydet_ogrenci_sinif(
         ogrenci_id=ogrenci_sinif.ogrenci_id,
         sinif_id=ogrenci_sinif.sinif_id,
         kalan_ders_hakki=ogrenci_sinif.kalan_ders_hakki,
+        burslu=bool(ogrenci_sinif.burslu),
         sinif_adi=db_sinif.sinif_adi
+    )
+
+@app.put("/ogrenci-sinif/{id}/burs", response_model=schemas.OgrenciSinifResponse)
+def update_ogrenci_sinif_burs(
+    id: int,
+    body: schemas.OgrenciSinifBursUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    rec = db.query(models.OgrenciSinif).options(
+        joinedload(models.OgrenciSinif.sinif),
+        joinedload(models.OgrenciSinif.ogrenci)
+    ).filter(models.OgrenciSinif.id == id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Öğrenci ders kaydı bulunamadı.")
+    rec_ak = (rec.ogrenci.akademi_adi if rec.ogrenci else None) or (rec.sinif.akademi_adi if rec.sinif else None)
+    if current_user.akademi_adi and rec_ak and rec_ak != current_user.akademi_adi:
+        raise HTTPException(status_code=404, detail="Öğrenci ders kaydı bulunamadı.")
+    rec.burslu = bool(body.burslu)
+    db.commit()
+    db.refresh(rec)
+    return schemas.OgrenciSinifResponse(
+        id=rec.id,
+        ogrenci_id=rec.ogrenci_id,
+        sinif_id=rec.sinif_id,
+        kalan_ders_hakki=rec.kalan_ders_hakki,
+        burslu=bool(rec.burslu),
+        sinif_adi=rec.sinif.sinif_adi if rec.sinif else None
     )
 
 @app.delete("/ogrenci-sinif/{id}", status_code=status.HTTP_200_OK)
@@ -1173,6 +1211,7 @@ def get_sinif_ogrencileri(
         ogrenci = item.ogrenci
         if ogrenci:
             ogrenciler.append({
+                "ogrenci_sinif_id": item.id,
                 "ogrenci_id": ogrenci.id,
                 "isim": ogrenci.isim,
                 "soyisim": ogrenci.soyisim,
@@ -1183,7 +1222,8 @@ def get_sinif_ogrencileri(
                 "anne_telefon": ogrenci.anne_telefon,
                 "baba_isim": ogrenci.baba_isim,
                 "baba_telefon": ogrenci.baba_telefon,
-                "kalan_ders_hakki": item.kalan_ders_hakki
+                "kalan_ders_hakki": item.kalan_ders_hakki,
+                "burslu": bool(item.burslu)
             })
 
     return {
@@ -1303,6 +1343,64 @@ def create_odeme(
 
     tarih_val = parse_date_str(odeme.tarih)
     ilk_odeme = None
+
+    # Burslu Ödeme Mantığı (Sınıf / Branş Bazlı Burs)
+    if (odeme.odeme_turu or "").strip().lower() == "burslu":
+        target_sinif = None
+        if odeme.sinif_id:
+            target_sinif = db.query(models.Sinif).filter(models.Sinif.id == odeme.sinif_id).first()
+        elif odeme.sinif_adi and odeme.sinif_adi.strip():
+            s_name = odeme.sinif_adi.strip()
+            target_sinif = db.query(models.Sinif).filter(
+                models.Sinif.sinif_adi == s_name,
+                models.Sinif.akademi_adi == hedef_akademi
+            ).first()
+            if not target_sinif:
+                target_sinif = models.Sinif(sinif_adi=s_name, kapasite=20, akademi_adi=hedef_akademi)
+                db.add(target_sinif)
+                db.commit()
+                db.refresh(target_sinif)
+
+        if not target_sinif:
+            raise HTTPException(status_code=400, detail="Burslu işlem için lütfen burs uygulanacak ders / branşı seçiniz.")
+
+        ogrenci_sinif = db.query(models.OgrenciSinif).filter(
+            models.OgrenciSinif.ogrenci_id == ogrenci.id,
+            models.OgrenciSinif.sinif_id == target_sinif.id
+        ).first()
+        eklenecek_hak = int(odeme.eklenecek_ders_hakki or 0)
+        if not ogrenci_sinif:
+            ogrenci_sinif = models.OgrenciSinif(
+                ogrenci_id=ogrenci.id,
+                sinif_id=target_sinif.id,
+                kalan_ders_hakki=max(0, eklenecek_hak),
+                burslu=True
+            )
+            db.add(ogrenci_sinif)
+        else:
+            ogrenci_sinif.burslu = True
+            if eklenecek_hak > 0:
+                ogrenci_sinif.kalan_ders_hakki += eklenecek_hak
+
+        cur_aciklama = (odeme.aciklama or "").strip() or f"Burslu ({target_sinif.sinif_adi})"
+        ilk_odeme = models.Odeme(
+            ogrenci_id=odeme.ogrenci_id,
+            tutar=0.0,
+            tarih=tarih_val,
+            odeme_yontemi="Burslu",
+            odeme_turu="Burslu",
+            durum="Ödendi",
+            odeme_periyodu="Burslu",
+            taksit_sayisi=1,
+            taksit_no=1,
+            aciklama=cur_aciklama,
+            sinif_adi=target_sinif.sinif_adi,
+            akademi_adi=hedef_akademi
+        )
+        db.add(ilk_odeme)
+        db.commit()
+        db.refresh(ilk_odeme)
+        return ilk_odeme
 
     # Taksitli Ödeme Mantığı (taksit_sayisi > 1)
     if odeme.taksit_sayisi and odeme.taksit_sayisi > 1:
@@ -1628,7 +1726,29 @@ def delete_odeme(
         if ogrenci:
             ogrenci.bakiye = max(0.0, ogrenci.bakiye - odeme.tutar)
 
+    was_burslu = (odeme.odeme_turu or "").strip().lower() == "burslu"
+    burs_ogrenci_id = odeme.ogrenci_id
+    burs_sinif_adi = odeme.sinif_adi
+    burs_odeme_id = odeme.id
+
     db.delete(odeme)
+    db.flush()
+
+    if was_burslu and burs_sinif_adi:
+        kalan_burs_kaydi = db.query(models.Odeme).filter(
+            models.Odeme.ogrenci_id == burs_ogrenci_id,
+            models.Odeme.sinif_adi == burs_sinif_adi,
+            models.Odeme.odeme_turu == "Burslu",
+            models.Odeme.id != burs_odeme_id
+        ).first()
+        if not kalan_burs_kaydi:
+            os_rec = db.query(models.OgrenciSinif).join(models.Sinif).filter(
+                models.OgrenciSinif.ogrenci_id == burs_ogrenci_id,
+                models.Sinif.sinif_adi == burs_sinif_adi
+            ).first()
+            if os_rec:
+                os_rec.burslu = False
+
     db.commit()
     return {"mesaj": "Ödeme kaydı başarıyla silindi."}
 
@@ -2039,6 +2159,8 @@ def get_pending_automations(
     for odeme in bekleyen_odemeler:
         if not odeme.tarih or not akademi.msg_odeme_hatirlatma or not akademi.is_msg_odeme_hatirlatma_active:
             continue
+        if (odeme.odeme_turu or "").strip().lower() == "burslu" or (odeme.tutar or 0) <= 0:
+            continue
             
         is_today = bugun_baslangic <= odeme.tarih < bugun_bitis
         is_week_ago = gecen_hafta_baslangic <= odeme.tarih < gecen_hafta_bitis
@@ -2046,9 +2168,15 @@ def get_pending_automations(
         if not (is_today or is_week_ago):
             continue
             
-        ogrenci = db.query(models.Ogrenci).filter(models.Ogrenci.id == odeme.ogrenci_id).first()
+        ogrenci = db.query(models.Ogrenci).options(
+            joinedload(models.Ogrenci.siniflar).joinedload(models.OgrenciSinif.sinif)
+        ).filter(models.Ogrenci.id == odeme.ogrenci_id).first()
         iletisim_tel = get_effective_student_phone(ogrenci) if ogrenci else None
         if not ogrenci or not iletisim_tel or ogrenci.durum != "Aktif":
+            continue
+        if odeme.sinif_adi and odeme.sinif_adi in ogrenci.burslu_siniflar:
+            continue
+        if not odeme.sinif_adi and ogrenci.tum_siniflar_burslu_mu:
             continue
             
         try:
@@ -3501,6 +3629,7 @@ def sezon_sonu_devri(
                 "ogrenci_id": osin.ogrenci_id,
                 "sinif_id": osin.sinif_id,
                 "kalan_ders_hakki": getattr(osin, "kalan_ders_hakki", 0),
+                "burslu": bool(getattr(osin, "burslu", False)),
             } for osin in ogrenci_siniflar
         ],
         "yoklamalar": [
@@ -3572,6 +3701,25 @@ def get_sezon_detay(
     if not arsiv:
         raise HTTPException(status_code=404, detail="Arşiv bulunamadı.")
     return arsiv
+
+@app.delete("/api/arsiv/sezonlar/{arsiv_id}")
+def delete_sezon_arsivi(
+    arsiv_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Kullanici = Depends(get_current_user)
+):
+    if current_user.rol != "Yönetici":
+        raise HTTPException(status_code=403, detail="Bu işlem için Yönetici yetkisi gereklidir.")
+    arsiv = db.query(models.SezonArsivi).filter(
+        models.SezonArsivi.id == arsiv_id,
+        models.SezonArsivi.akademi_adi == current_user.akademi_adi
+    ).first()
+    if not arsiv:
+        raise HTTPException(status_code=404, detail="Arşiv bulunamadı.")
+    sezon_adi = arsiv.sezon_adi
+    db.delete(arsiv)
+    db.commit()
+    return {"message": f'"{sezon_adi}" sezon arşivi kalıcı olarak silindi.'}
 
 
 class SetupPinRequest(BaseModel):
@@ -3771,7 +3919,8 @@ def sezon_geri_al(
             yeni_os = models.OgrenciSinif(
                 ogrenci_id=os_data["ogrenci_id"],
                 sinif_id=sinif_id_map[os_data["sinif_id"]],
-                kalan_ders_hakki=os_data.get("kalan_ders_hakki", 0)
+                kalan_ders_hakki=os_data.get("kalan_ders_hakki", 0),
+                burslu=bool(os_data.get("burslu", False))
             )
             db.add(yeni_os)
             

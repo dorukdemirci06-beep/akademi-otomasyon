@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Search, UserMinus, UserCheck, BookPlus, ArrowUpDown, Users, UserX, X,
- ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2, FileText } from 'lucide-react';
+ ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2, FileText, Award } from 'lucide-react';
 import { getOgrenciler, createOgrenci, deleteOgrenci, updateOgrenciDurum, updateOgrenciInfo, kaydetOgrenciSinif, getOgrenciSiniflar, getSiniflar, deleteOgrenciSinif } from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -334,7 +334,8 @@ const Kayit = () => {
  const digerTel = (o.diger_telefon || '').toLowerCase();
  const digerYakinlik = (o.diger_yakinlik || '').toLowerCase();
  const notlar = (o.notlar || '').toLowerCase();
- return name.includes(term) || phone.includes(term) || tc.includes(term) || anne.includes(term) || anneMeslek.includes(term) || baba.includes(term) || babaMeslek.includes(term) || diger.includes(term) || digerTel.includes(term) || digerYakinlik.includes(term) || notlar.includes(term);
+ const bursMatch = o.burslu_mu && ('burslu'.includes(term) || (o.burslu_siniflar || []).join(' ').toLowerCase().includes(term));
+ return name.includes(term) || phone.includes(term) || tc.includes(term) || anne.includes(term) || anneMeslek.includes(term) || baba.includes(term) || babaMeslek.includes(term) || diger.includes(term) || digerTel.includes(term) || digerYakinlik.includes(term) || notlar.includes(term) || bursMatch;
  })
  .sort((a, b) => {
  if (sortOption === 'isim_asc') {
@@ -451,15 +452,15 @@ const Kayit = () => {
  </div>
 
  {/* COMPACT & EXPANDABLE ACCORDION TABLE */}
- <div className="hidden md:block overflow-x-auto">
- <table className="w-full text-left border-collapse min-w-[900px]">
+ <div className="hidden md:block w-full">
+ <table className="w-full text-left border-collapse">
  <thead>
  <tr className="border-b text-xs font-bold text-slate-500 dark:text-slate-400 tracking-wider">
- <th className="py-3 px-4">ÖĞRENCİ ADI SOYADI</th>
- <th className="py-3 px-4">İLETİŞİM TELEFONU</th>
- <th className="py-3 px-4">KAYITLI DERSLER</th>
- {isAdmin && <th className="py-3 px-4">BAKİYE</th>}
- <th className="py-3 px-4 text-right">İŞLEMLER & DETAY</th>
+ <th className="py-3 px-3">ÖĞRENCİ ADI SOYADI</th>
+ <th className="py-3 px-3">İLETİŞİM TELEFONU</th>
+ <th className="py-3 px-3">KAYITLI DERSLER</th>
+ {isAdmin && <th className="py-3 px-3 whitespace-nowrap">BAKİYE</th>}
+ <th className="py-3 px-3 text-right whitespace-nowrap">İŞLEMLER & DETAY</th>
  </tr>
  </thead>
  <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60 text-sm">
@@ -499,22 +500,31 @@ const Kayit = () => {
  }`}
  >
  {/* İsim & Durum */}
- <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
- <div className="flex items-center gap-2">
+ <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100">
+ <div className="flex items-center flex-wrap gap-1.5">
  <span>{o.isim} {o.soyisim}</span>
  {o.durum === 'Pasif' ? (
- <span className="text-[10px] -transparent px-1.5 py-0.5 rounded font-semibold bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm">
+ <span className="text-[10px] -transparent px-1.5 py-0.5 rounded font-semibold bg-[#0284c7] hover:bg-[#026aa3] transition-colors text-white border-transparent shadow-sm shrink-0">
  Pasif
  </span>
  ) : (
- <span className="text-[10px] -transparent px-1.5 py-0.5 rounded font-semibold bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm">
+ <span className="text-[10px] -transparent px-1.5 py-0.5 rounded font-semibold bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm shrink-0">
  Aktif
+ </span>
+ )}
+ {o.burslu_mu && (
+ <span
+   title={`Burslu Branşlar: ${(o.burslu_siniflar || []).join(', ')}`}
+   className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-extrabold bg-violet-600 text-white shadow-sm shrink-0"
+ >
+   <Award className="w-3 h-3" />
+   <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
  </span>
  )}
  {o.notlar && (
  <span
    title={o.notlar}
-   className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30"
+   className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 shrink-0"
  >
    <FileText className="w-3 h-3" />
    <span>Not</span>
@@ -525,7 +535,7 @@ const Kayit = () => {
 
  
 {/* Telefon & WhatsApp */}
-<td className="py-3.5 px-4 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+<td className="py-3 px-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
   {(() => {
     let phoneToUse = o.telefon;
     let labelToUse = 'Kendisi';
@@ -560,19 +570,25 @@ const Kayit = () => {
 
 
  {/* Ders Özet Pill'i */}
- <td className="py-3.5 px-4 whitespace-nowrap">
+ <td className="py-3 px-3">
  {o.siniflar && o.siniflar.length > 0 ? (
- <div className="flex items-center gap-1.5">
+ <div className="flex items-center flex-wrap gap-1.5">
  {o.siniflar.slice(0, 2).map((s) => (
- <span key={s.id} className="text-emerald-700 border-transparent text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
- <span>{s.sinif_adi}</span>
- <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
+ <span key={s.id} title={s.sinif_adi} className="text-emerald-700 dark:text-emerald-400 border-transparent text-xs px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 max-w-full">
+ <span className="truncate max-w-[170px]">{s.sinif_adi}</span>
+ {s.burslu && (
+ <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-0.5 shadow-sm shrink-0">
+ <Award className="w-2.5 h-2.5" />
+ <span>Burslu</span>
+ </span>
+ )}
+ <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border-transparent shrink-0 ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
  {s.kalan_ders_hakki} Hak
  </span>
  </span>
  ))}
  {o.siniflar.length > 2 && (
- <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-full">
+ <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-full shrink-0">
  +{o.siniflar.length - 2} Ders
  </span>
  )}
@@ -584,13 +600,13 @@ const Kayit = () => {
 
  {/* Bakiye */}
  {isAdmin && (
- <td className="py-3.5 px-4 font-bold text-[#2eb82e] whitespace-nowrap">
+ <td className="py-3 px-3 font-bold text-[#2eb82e] whitespace-nowrap">
  ₺{formatTL(o.bakiye)}
  </td>
  )}
 
  {/* İşlemler & Aç/Kapa İkonu */}
- <td className="py-3.5 px-4 text-right whitespace-nowrap">
+ <td className="py-3 px-3 text-right whitespace-nowrap">
  <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
  <button
  type="button"
@@ -654,7 +670,7 @@ const Kayit = () => {
 
  {/* EXPANDABLE INLINE ACCORDION DETAILS PANEL */}
  <tr className={` transition-all duration-500 ${isExpanded ? 'border-b ' : '!border-transparent !border-t-0'}`}>
- <td colSpan={isAdmin ? 6 : 5} className="p-0 border-none">
+ <td colSpan={isAdmin ? 5 : 4} className="p-0 border-none">
  <div className={`grid transition-all duration-500 ease-in-out ${isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
  <div className="overflow-hidden">
  <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
@@ -731,7 +747,15 @@ const Kayit = () => {
  <div className="space-y-1.5">
  {o.siniflar.map((s) => (
  <div key={s.id} className="flex justify-between items-center p-2 rounded-full border">
+ <div className="flex items-center gap-1.5 flex-wrap">
  <span className="font-bold text-slate-800 dark:text-slate-200">{s.sinif_adi}</span>
+ {s.burslu && (
+ <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-1 shadow-sm">
+ <Award className="w-3 h-3" />
+ <span>Burslu</span>
+ </span>
+ )}
+ </div>
  <div className="flex items-center gap-2">
  <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
  {s.kalan_ders_hakki} Ders Hakkı
@@ -803,6 +827,12 @@ const Kayit = () => {
                ) : (
                  <span className="text-[10px] text-[#2eb82e] px-1.5 py-0.5 rounded font-semibold -transparent bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm">Aktif</span>
                )}
+               {o.burslu_mu && (
+                 <span className="text-[10px] px-1.5 py-0.5 rounded-full font-extrabold bg-violet-600 text-white inline-flex items-center gap-0.5 shadow-sm">
+                   <Award className="w-2.5 h-2.5" />
+                   <span>{o.tum_siniflar_burslu_mu ? 'Burslu' : `Burslu (${(o.burslu_siniflar || []).length})`}</span>
+                 </span>
+               )}
              </div>
              <div className="flex items-center gap-2">
                
@@ -828,8 +858,9 @@ const Kayit = () => {
              <div className="flex items-center gap-1.5 flex-wrap pt-1">
                {o.siniflar && o.siniflar.length > 0 ? (
                  o.siniflar.slice(0, 2).map((s) => (
-                   <span key={s.id} className="text-emerald-700 border-transparent text-[10px] px-1.5 py-0.5 rounded font-bold">
-                     {s.sinif_adi}
+                   <span key={s.id} className="text-emerald-700 border-transparent text-[10px] px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-1">
+                     <span>{s.sinif_adi}</span>
+                     {s.burslu && <span className="px-1.5 py-0.2 rounded-full bg-violet-600 text-white text-[9px] font-extrabold">Burslu</span>}
                    </span>
                  ))
                ) : <span className="text-[10px] text-slate-400 italic">Ders yok</span>}
@@ -886,7 +917,14 @@ const Kayit = () => {
                  <strong className="text-emerald-600 block border-b pb-1">Kayıtlı Dersler</strong>
                  {o.siniflar && o.siniflar.length > 0 ? o.siniflar.map(s => (
                    <div key={s.id} className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 p-2 rounded border">
-                     <span className="font-bold">{s.sinif_adi}</span>
+                     <div className="flex items-center gap-1.5 flex-wrap">
+                       <span className="font-bold">{s.sinif_adi}</span>
+                       {s.burslu && (
+                         <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-0.5">
+                           <Award className="w-2.5 h-2.5" /> Burslu
+                         </span>
+                       )}
+                     </div>
                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
                        {s.kalan_ders_hakki} Hak
                      </span>
@@ -922,37 +960,38 @@ const Kayit = () => {
 
  {/* Modal: Yeni Öğrenci Ekle */}
  {showModal && (
- <div className="fixed inset-0 backdrop-blur-md z-50 flex items-center justify-center p-4">
- <div className="neo-card rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col -slate-200 overflow-hidden text-slate-800 dark:text-slate-100">
+ <div className="fixed inset-0 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4">
+ <div className="neo-card rounded-2xl max-w-[92rem] w-full max-h-[92vh] flex flex-col -slate-200 overflow-hidden text-slate-800 dark:text-slate-100">
  {/* STICKY FIXED HEADER */}
- <div className="flex justify-between items-center border-b px-6 py-4 shrink-0">
- <h2 className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
- <UserPlus className="w-6 h-6 text-emerald-600" />
+ <div className="flex justify-between items-center border-b px-5 py-3.5 shrink-0">
+ <h2 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
+ <UserPlus className="w-5 h-5 text-emerald-600" />
  {isEditing ? "Öğrenciyi Düzenle" : "Yeni Öğrenci Ekle"}
  </h2>
  <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-xl cursor-pointer">&times;</button>
  </div>
 
- {/* SCROLLABLE FORM BODY */}
- <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1">
- <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
- {/* SOL SÜTUN: 1. Öğrenci Bilgileri + Kayıt Notu */}
- <div className="space-y-4">
- <h3 className="text-sm font-bold uppercase tracking-wider border-b border-emerald-200 dark:border-emerald-800/50 pb-2">
+ {/* FORM WRAPPER (BODY SCROLLABLE + FOOTER SABİT) */}
+ <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+ <div className="p-5 overflow-y-auto flex-1">
+ <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+ {/* 1. KOLON: Öğrenci Temel Bilgileri + Adres */}
+ <div className="space-y-3">
+ <h3 className="text-xs font-bold uppercase tracking-wider border-b border-emerald-200 dark:border-emerald-800/50 pb-1.5 text-emerald-600 dark:text-emerald-400">
  {isEditing ? "1. Öğrenci Bilgilerini Güncelle" : "1. Öğrenci Temel Bilgileri"}
  </h3>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Adı *</label>
- <input type="text" name="isim" required value={formData.isim} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Ahmet" />
+ <input type="text" name="isim" required value={formData.isim} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Ahmet" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Soyadı *</label>
- <input type="text" name="soyisim" required value={formData.soyisim} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Yılmaz" />
+ <input type="text" name="soyisim" required value={formData.soyisim} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Yılmaz" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Öğrenci TC Kimlik No</label>
- <input type="text" name="tc" value={formData.tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233344" />
+ <input type="text" name="tc" value={formData.tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233344" />
  </div>
  <div>
  <CustomDatePicker
@@ -965,15 +1004,15 @@ const Kayit = () => {
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
- <input type="text" name="telefon" value={formData.telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05551112233" />
+ <input type="text" name="telefon" value={formData.telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05551112233" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">E-Posta</label>
- <input type="text" name="eposta" value={formData.eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="ahmet@gmail.com" />
+ <input type="text" name="eposta" value={formData.eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="ahmet@gmail.com" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Öğrenci Mesleği (Yetişkin ise)</label>
- <input type="text" name="meslek" value={formData.meslek || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Mimar, Üniversite Öğr..." />
+ <input type="text" name="meslek" value={formData.meslek || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Mimar, Üniversite Öğr..." />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Branş / Sınıf Seçin</label>
@@ -989,42 +1028,35 @@ const Kayit = () => {
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Açık Adres</label>
  <textarea name="adres" rows="2" value={formData.adres} onChange={handleInputChange} className="w-full px-3.5 py-2 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input" placeholder="Öğrenci açık adresi..."></textarea>
  </div>
- <div className="sm:col-span-2">
- <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
- <FileText className="w-3.5 h-3.5 text-amber-500" />
- <span>Kayıt Notu</span>
- </label>
- <textarea name="notlar" rows="3" value={formData.notlar || ''} onChange={handleInputChange} className="w-full px-3.5 py-2.5 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input" placeholder="Örn: Hafta sonu müsait, sağlık notu, özel durum vb..."></textarea>
- </div>
  </div>
  </div>
 
- {/* SAĞ SÜTUN: 2. Anne & 3. Baba Veli Bilgileri + Birincil Veli */}
- <div className="space-y-4">
+ {/* 2. KOLON: 2. Anne & 3. Baba Veli Bilgileri */}
+ <div className="space-y-3">
  {/* 2. Anne Bilgileri */}
  <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1.5">
  2. Anne Veli Bilgileri
  </div>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Anne Adı Soyadı</label>
- <input type="text" name="anne_isim" value={formData.anne_isim} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Ayşe Yılmaz" />
+ <input type="text" name="anne_isim" value={formData.anne_isim} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Ayşe Yılmaz" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Anne Mesleği</label>
- <input type="text" name="anne_meslek" value={formData.anne_meslek} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Öğretmen" />
+ <input type="text" name="anne_meslek" value={formData.anne_meslek} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Öğretmen" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Anne TC Kimlik No</label>
- <input type="text" name="anne_tc" value={formData.anne_tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233355" />
+ <input type="text" name="anne_tc" value={formData.anne_tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233355" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Anne Telefon</label>
- <input type="text" name="anne_telefon" value={formData.anne_telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05552223344" />
+ <input type="text" name="anne_telefon" value={formData.anne_telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05552223344" />
  </div>
  <div className="sm:col-span-2">
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Anne E-Posta</label>
- <input type="text" name="anne_eposta" value={formData.anne_eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="anne@gmail.com" />
+ <input type="text" name="anne_eposta" value={formData.anne_eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="anne@gmail.com" />
  </div>
  </div>
 
@@ -1032,42 +1064,49 @@ const Kayit = () => {
  <div className="text-xs font-bold text-[#0284c7] uppercase tracking-wider border-b border-sky-200 dark:border-sky-900/50 pb-1.5 pt-1">
  3. Baba Veli Bilgileri
  </div>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Baba Adı Soyadı</label>
- <input type="text" name="baba_isim" value={formData.baba_isim} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Mehmet Yılmaz" />
+ <input type="text" name="baba_isim" value={formData.baba_isim} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Mehmet Yılmaz" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Baba Mesleği</label>
- <input type="text" name="baba_meslek" value={formData.baba_meslek} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Mühendis" />
+ <input type="text" name="baba_meslek" value={formData.baba_meslek} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Mühendis" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Baba TC Kimlik No</label>
- <input type="text" name="baba_tc" value={formData.baba_tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233366" />
+ <input type="text" name="baba_tc" value={formData.baba_tc} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="11122233366" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Baba Telefon</label>
- <input type="text" name="baba_telefon" value={formData.baba_telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05553334455" />
+ <input type="text" name="baba_telefon" value={formData.baba_telefon} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05553334455" />
  </div>
  <div className="sm:col-span-2">
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Baba E-Posta</label>
- <input type="text" name="baba_eposta" value={formData.baba_eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="baba@gmail.com" />
+ <input type="text" name="baba_eposta" value={formData.baba_eposta} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="baba@gmail.com" />
+ </div>
  </div>
  </div>
 
+ {/* 3. KOLON: 4. Birincil Veli, Diğer İletişim Kişisi & Kayıt Notu */}
+ <div className="space-y-3">
+ <div className="text-xs font-bold text-purple-500 uppercase tracking-wider border-b border-purple-200 dark:border-purple-900/50 pb-1.5">
+ 4. İletişim Tercihi & Notlar
+ </div>
+
  {/* İletişim Kurulacak Kişi / Birincil Veli */}
- <div className="p-3.5 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 space-y-3">
- <h3 className="text-[13px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+ <div className="p-3 neo-card rounded-2xl bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 space-y-2.5">
+ <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
  <MessageCircle className="w-3.5 h-3.5 text-[#2eb82e]" />
  İletişim Kurulacak Kişi (Birincil Veli)
  </h3>
- <div className="flex flex-wrap bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-2xl w-fit gap-0.5">
+ <div className="grid grid-cols-4 bg-slate-100/80 dark:bg-slate-900/40 p-1 rounded-2xl gap-0.5">
  {['Kendisi', 'Anne', 'Baba', 'Diğer'].map(option => (
  <button
  key={option}
  type="button"
  onClick={() => handleInputChange({ target: { name: 'birincil_veli', value: option } })}
- className={`px-4 py-1.5 rounded-xl text-[13px] font-bold transition-all duration-200 cursor-pointer ${
+ className={`px-2 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
  formData.birincil_veli === option 
  ? 'bg-white dark:bg-slate-800 text-[#2eb82e] shadow-sm ring-1 ring-slate-200/50 dark:ring-slate-700/50' 
  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800/30'
@@ -1079,43 +1118,54 @@ const Kayit = () => {
  </div>
 
  {(formData.birincil_veli === 'Diğer' || formData.diger_isim || formData.diger_telefon) && (
- <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/60 space-y-2.5">
- <div className="text-xs font-bold text-purple-500 uppercase tracking-wider">
+ <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-700/60 space-y-2">
+ <div className="text-[11px] font-bold text-purple-500 uppercase tracking-wider">
  Diğer İletişim Kişisi Bilgileri
  </div>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Adı Soyadı</label>
- <input type="text" name="diger_isim" value={formData.diger_isim || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Zeynep Kaya" />
+ <input type="text" name="diger_isim" value={formData.diger_isim || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Zeynep Kaya" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Yakınlık Derecesi</label>
- <input type="text" name="diger_yakinlik" value={formData.diger_yakinlik || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Teyze, Dayı, Bakıcı, Eş" />
+ <input type="text" name="diger_yakinlik" value={formData.diger_yakinlik || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Örn: Anneanne, Teyze" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
- <input type="text" name="diger_telefon" value={formData.diger_telefon || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05554445566" />
+ <input type="text" name="diger_telefon" value={formData.diger_telefon || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="05554445566" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Meslek</label>
- <input type="text" name="diger_meslek" value={formData.diger_meslek || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ <input type="text" name="diger_meslek" value={formData.diger_meslek || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">TC Kimlik No</label>
- <input type="text" name="diger_tc" value={formData.diger_tc || ''} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ <input type="text" name="diger_tc" value={formData.diger_tc || ''} onChange={handleInputChange} maxLength="11" className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
  </div>
  <div>
  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">E-Posta</label>
- <input type="text" name="diger_eposta" value={formData.diger_eposta || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-2 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
+ <input type="text" name="diger_eposta" value={formData.diger_eposta || ''} onChange={handleInputChange} className="neo-input w-full px-3 py-1.5 rounded-full text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none" placeholder="Opsiyonel" />
  </div>
  </div>
  </div>
  )}
  </div>
+
+ {/* Kayıt Notu */}
+ <div>
+ <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+ <FileText className="w-3.5 h-3.5 text-amber-500" />
+ <span>Kayıt Notu</span>
+ </label>
+ <textarea name="notlar" rows="3" value={formData.notlar || ''} onChange={handleInputChange} className="w-full px-3.5 py-2 rounded-2xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-[#2eb82e] outline-none resize-none neo-input" placeholder="Örn: Hafta sonu müsait, sağlık notu, özel durum vb..."></textarea>
+ </div>
+ </div>
  </div>
  </div>
 
- <div className="flex justify-end gap-3 border-t pt-4">
+ {/* STICKY FIXED FOOTER */}
+ <div className="flex justify-end gap-3 border-t px-5 py-3 shrink-0">
  <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 hover: dark:hover: text-slate-800 dark:text-slate-200 font-semibold text-sm rounded-full cursor-pointer">İptal</button>
  <button type="submit" className="px-5 py-2 text-white font-bold text-sm rounded-full -emerald-900/30 cursor-pointer neo-button-primary">Kaydet</button>
  </div>

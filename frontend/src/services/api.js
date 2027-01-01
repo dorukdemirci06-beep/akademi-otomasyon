@@ -28,12 +28,17 @@ API.get = async (url, config) => {
       const ogrMatch = url.match(/\/siniflar\/(\d+)\/ogrenciler\/?/);
       if (ogrMatch) {
           const sinifId = parseInt(ogrMatch[1]);
-          const ogrenciIds = archive.ogrenci_siniflar.filter(os => os.sinif_id === sinifId).map(os => os.ogrenci_id);
+          const osForSinif = archive.ogrenci_siniflar.filter(os => os.sinif_id === sinifId);
+          const osByOgrId = {};
+          osForSinif.forEach(os => { osByOgrId[os.ogrenci_id] = os; });
+          const ogrenciIds = osForSinif.map(os => os.ogrenci_id);
           const ogrencilerList = archive.ogrenciler.filter(o => ogrenciIds.includes(o.id)).map(o => ({
               ...o, // Siniflar.jsx o.isim, o.soyisim vb. bekliyor
               id: o.id,
               ogrenci_id: o.id,
               sinif_id: sinifId,
+              kalan_ders_hakki: osByOgrId[o.id]?.kalan_ders_hakki ?? 0,
+              burslu: !!osByOgrId[o.id]?.burslu,
               ogrenci: o // Yoklama.jsx o.ogrenci.isim bekliyor
           }));
           return { data: { sinif_id: sinifId, ogrenciler: ogrencilerList } };
@@ -43,16 +48,39 @@ API.get = async (url, config) => {
       const sinifMatch = url.match(/\/ogrenciler\/(\d+)\/siniflar\/?/);
       if (sinifMatch) {
           const ogrenciId = parseInt(sinifMatch[1]);
-          const sinifIds = archive.ogrenci_siniflar.filter(os => os.ogrenci_id === ogrenciId).map(os => os.sinif_id);
-          const siniflar = archive.siniflar.filter(s => sinifIds.includes(s.id));
+          const osForOgr = archive.ogrenci_siniflar.filter(os => os.ogrenci_id === ogrenciId);
+          const siniflar = osForOgr.map(os => {
+              const s = archive.siniflar.find(cl => cl.id === os.sinif_id);
+              if (!s) return null;
+              return {
+                  ...s,
+                  ogrenci_id: ogrenciId,
+                  sinif_id: s.id,
+                  kalan_ders_hakki: os.kalan_ders_hakki ?? 0,
+                  burslu: !!os.burslu
+              };
+          }).filter(Boolean);
           return { data: siniflar };
       }
 
       if (url.includes('/ogrenciler/')) {
         const ogrencilerWithSiniflar = archive.ogrenciler.map(o => {
-            const sinifIds = archive.ogrenci_siniflar.filter(os => os.ogrenci_id === o.id).map(os => os.sinif_id);
-            const ogrenciSiniflari = archive.siniflar.filter(s => sinifIds.includes(s.id)).map(s => ({id: s.id, sinif_adi: s.sinif_adi}));
-            return { ...o, siniflar: ogrenciSiniflari };
+            const osForOgr = archive.ogrenci_siniflar.filter(os => os.ogrenci_id === o.id);
+            const ogrenciSiniflari = osForOgr.map(os => {
+                const s = archive.siniflar.find(cl => cl.id === os.sinif_id);
+                return s ? { id: s.id, sinif_id: s.id, sinif_adi: s.sinif_adi, kalan_ders_hakki: os.kalan_ders_hakki ?? 0, burslu: !!os.burslu } : null;
+            }).filter(Boolean);
+            const bursluSiniflar = ogrenciSiniflari.filter(s => s.burslu).map(s => s.sinif_adi);
+            const bursluMu = bursluSiniflar.length > 0;
+            const tumSiniflarBursluMu = ogrenciSiniflari.length > 0 && ogrenciSiniflari.every(s => s.burslu);
+            return {
+                ...o,
+                siniflar: ogrenciSiniflari,
+                sinif_isimleri: ogrenciSiniflari.map(s => s.sinif_adi),
+                burslu_siniflar: bursluSiniflar,
+                burslu_mu: bursluMu,
+                tum_siniflar_burslu_mu: tumSiniflarBursluMu
+            };
         });
 
         if (config && config.params && config.params.q) {
@@ -323,6 +351,7 @@ export const updateOdeme = (id, data) => API.put(`/odemeler/${id}`, data);
 export const deleteOdeme = (id) => API.delete(`/odemeler/${id}`);
 export const odemeGeriAl = (id) => API.put(`/odemeler/${id}/geri-al`);
 export const kaydetOgrenciSinif = (params) => API.post('/ogrenci-sinif/', null, { params });
+export const updateOgrenciSinifBurs = (id, burslu) => API.put(`/ogrenci-sinif/${id}/burs`, { burslu });
 export const deleteOgrenciSinif = (id) => API.delete(`/ogrenci-sinif/${id}`);
 
 // Ön Kayıt Endpointleri (CACHED)
@@ -399,6 +428,7 @@ export const getGecmisSezonlar = () => API.get('/api/arsiv/sezonlar');
 export const getSezonDetay = (id) => API.get(`/api/arsiv/sezonlar/${id}`);
 export const arsivleSezonSonu = (data) => API.post('/api/arsiv/sezon-sonu', data);
 export const geriAlSezon = (id) => API.post(`/api/arsiv/geri-al/${id}`);
+export const deleteSezonArsivi = (id) => API.delete(`/api/arsiv/sezonlar/${id}`);
 
 // Yedekleme Endpointleri
 export const triggerManualBackup = () => API.post('/api/backup/manual');

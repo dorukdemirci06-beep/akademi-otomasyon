@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ClipboardCheck, CheckCircle2, XCircle, AlertCircle, Users, BookOpen, 
  Calendar, Clock, Plus, Trash2, Save, FileText, X, Sparkles, User,
- History, ChevronDown, ChevronUp, Filter, RefreshCw, CalendarPlus, Maximize2, Minimize2, MessageCircle, Check, AlertTriangle, Edit } from 'lucide-react';
+ History, ChevronDown, ChevronUp, Filter, RefreshCw, CalendarPlus, Maximize2, Minimize2, MessageCircle, Check, AlertTriangle, Edit, Award } from 'lucide-react';
 import { 
  getSiniflar, getSiniflarBasic, getSinifOgrencileri, getDersProgrami, 
  createDersProgrami, updateDersProgrami, deleteDersProgrami, getYoklama, saveYoklamaToplu,
@@ -935,7 +935,17 @@ const Yoklama = () => {
  return (
  <React.Fragment key={o.ogrenci_id}>
  <tr className="hover: dark:hover: transition">
- <td className="py-4 px-4 font-bold text-slate-800 dark:text-slate-100">{o.isim} {o.soyisim}</td>
+ <td className="py-4 px-4 font-bold text-slate-800 dark:text-slate-100">
+ <div className="flex items-center gap-2 flex-wrap">
+ <span>{o.isim} {o.soyisim}</span>
+ {o.burslu && (
+ <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm">
+ <Award className="w-3 h-3" />
+ <span>Burslu</span>
+ </span>
+ )}
+ </div>
+ </td>
  <td className="py-4 px-4">
  <span className={`text-xs px-3 py-1 rounded-full font-bold border-transparent ${Number(o.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
  {o.kalan_ders_hakki} Ders

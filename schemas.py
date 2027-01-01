@@ -77,9 +77,13 @@ class OgrenciSinifResponse(BaseModel):
     ogrenci_id: int
     sinif_id: int
     kalan_ders_hakki: int
+    burslu: bool = False
     sinif_adi: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class OgrenciSinifBursUpdate(BaseModel):
+    burslu: bool
 
 
 # ==================== OGRENCI SCHEMAS ====================
@@ -160,6 +164,9 @@ class OgrenciResponse(OgrenciBase):
     gecikmis_odeme_var_mi: Optional[bool] = False
     en_yakin_vade_tarihi: Optional[datetime] = None
     sinif_isimleri: Optional[List[str]] = []
+    burslu_mu: Optional[bool] = False
+    tum_siniflar_burslu_mu: Optional[bool] = False
+    burslu_siniflar: Optional[List[str]] = []
 
     model_config = ConfigDict(from_attributes=True)
 
