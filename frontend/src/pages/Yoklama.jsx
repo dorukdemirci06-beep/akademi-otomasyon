@@ -1045,6 +1045,139 @@ const Yoklama = () => {
  </tbody>
  </table>
  </div>
+
+ {/* MOBİL ÖĞRENCİ YOKLAMA KARTLARI */}
+ <div className="md:hidden space-y-3">
+ {loadingOgrenciler ? (
+ <div className="neo-card rounded-2xl p-6 text-center text-slate-400 font-medium text-sm">
+ <div className="flex items-center justify-center gap-2">
+ <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+ <span>Yoklama Kayıtları ve Öğrenciler Yükleniyor...</span>
+ </div>
+ </div>
+ ) : !selectedSinifId ? (
+ <div className="neo-card rounded-2xl p-6 text-center text-slate-400 font-medium text-sm">
+ Lütfen yoklama almak için yukarıdan bir ders veya sınıf seçiniz.
+ </div>
+ ) : sinifOgrencileri.length === 0 ? (
+ <div className="neo-card rounded-2xl p-6 text-center text-slate-400 font-medium text-sm">
+ Seçilen sınıfa ait kayıtlı aktif öğrenci bulunmamaktadır.
+ </div>
+ ) : (
+ sinifOgrencileri.map((o) => {
+ const status = attendanceState[o.ogrenci_id];
+ const note = attendanceNotes[o.ogrenci_id] || '';
+ const isGelmedi = status === 'Gelmedi';
+ const isMazeretli = status === 'Mazeretli' || status === 'Mazeret';
+
+ return (
+ <div key={o.ogrenci_id} className="neo-card rounded-2xl p-4 space-y-3">
+ <div className="flex items-start justify-between gap-2">
+ <div className="flex items-center gap-2 flex-wrap">
+ <span className="font-bold text-sm text-slate-800 dark:text-slate-100">{o.isim} {o.soyisim}</span>
+ {o.burslu && (
+ <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-1 bg-violet-600 text-white shadow-sm">
+ <Award className="w-3 h-3" />
+ <span>Burslu</span>
+ </span>
+ )}
+ </div>
+ <span className={`text-[11px] px-2.5 py-1 rounded-full font-bold shrink-0 text-white shadow-sm ${Number(o.kalan_ders_hakki) < 0 ? 'bg-rose-600' : 'bg-[#2eb82e]'}`}>
+ {o.kalan_ders_hakki} Ders
+ </span>
+ </div>
+
+ {(o.anne_isim || o.anne_telefon || o.baba_isim || o.baba_telefon) && (
+ <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5 border-t border-slate-200/70 dark:border-slate-700/60 pt-2">
+ {(o.anne_isim || o.anne_telefon) && (
+ <div><strong className="text-slate-700 dark:text-slate-300">Anne:</strong> {o.anne_isim || '-'} ({o.anne_telefon || '-'})</div>
+ )}
+ {(o.baba_isim || o.baba_telefon) && (
+ <div><strong className="text-slate-700 dark:text-slate-300">Baba:</strong> {o.baba_isim || '-'} ({o.baba_telefon || '-'})</div>
+ )}
+ </div>
+ )}
+
+ <div className="flex flex-wrap items-center gap-2 pt-1">
+ <button
+ type="button"
+ onClick={() => markAttendance(o.ogrenci_id, 'Geldi')}
+ className={`flex-1 min-w-[90px] px-3 py-2 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer ${
+ status === 'Geldi'
+ ? 'bg-[#2eb82e] hover:bg-[#269926] text-white shadow-sm'
+ : 'text-slate-600 dark:text-slate-400 border hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-[#2eb82e]'
+ }`}
+ >
+ <CheckCircle2 className="w-4 h-4" />
+ <span>Geldi</span>
+ </button>
+
+ <button
+ type="button"
+ onClick={() => markAttendance(o.ogrenci_id, 'Gelmedi')}
+ className={`flex-1 min-w-[90px] px-3 py-2 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer ${
+ status === 'Gelmedi'
+ ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'
+ : 'text-slate-600 dark:text-slate-400 border hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-600'
+ }`}
+ >
+ <XCircle className="w-4 h-4" />
+ <span>Gelmedi</span>
+ </button>
+
+ {isSelectedSinifOzel && (
+ <button
+ type="button"
+ onClick={() => markAttendance(o.ogrenci_id, 'Mazeretli')}
+ className={`w-full px-3 py-2 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer ${
+ isMazeretli
+ ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-sm'
+ : 'text-slate-600 dark:text-slate-400 border hover:bg-purple-50 dark:hover:bg-purple-950/60 hover:text-purple-600'
+ }`}
+ title="Özel derste mazeretli / ertelendi seçilirse ders hakkı düşülmez"
+ >
+ <AlertCircle className="w-4 h-4" />
+ <span>Mazeretli / Ertelendi</span>
+ </button>
+ )}
+ </div>
+
+ {(isGelmedi || isMazeretli) && (
+ <div className={`p-3 rounded-2xl text-white space-y-2 shadow-sm ${
+ isMazeretli && isSelectedSinifOzel ? 'bg-purple-600' : 'bg-[#0284c7]'
+ }`}>
+ <div className="flex items-center gap-2 text-xs font-bold">
+ <FileText className="w-4 h-4 shrink-0" />
+ <span>
+ {isMazeretli && isSelectedSinifOzel
+ ? 'Erteleme / Mazeret Notu (Ders Hakkı Düşülmez):'
+ : 'Mazeret / Gelmeme Nedeni Açıklaması:'}
+ </span>
+ </div>
+ <input
+ type="text"
+ value={note}
+ onChange={(e) => handleNoteChange(o.ogrenci_id, e.target.value)}
+ placeholder="Örn: Sağlık Raporlu, İzinli, Ders Ertelendi vb."
+ className="w-full px-3 py-1.5 rounded-full text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none neo-input"
+ />
+ {isMazeretli && isSelectedSinifOzel && (
+ <button
+ type="button"
+ onClick={handleOpenTelafiModal}
+ className="w-full px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer"
+ >
+ <CalendarPlus className="w-3.5 h-3.5" />
+ <span>Telafi Planla</span>
+ </button>
+ )}
+ </div>
+ )}
+ </div>
+ );
+ })
+ )}
+ </div>
  </div>
 
  {/* KAYDEDİLEN YOKLAMA GEÇMİŞİ AKIŞI (ACCORDION HISTORY) */}
@@ -1152,6 +1285,7 @@ const Yoklama = () => {
  </div>
  ) : (
  filteredOturumlar.map((oturum, idx) => {
+ const isOzelOturum = oturum.ders_tipi === 'Özel';
  const isExpanded = expandedOturumlar[oturum.key] !== undefined 
  ? expandedOturumlar[oturum.key] 
  : (expandAll || idx === 0);
@@ -1191,7 +1325,6 @@ const Yoklama = () => {
  >
  <div className="flex flex-wrap items-center gap-3">
  {(() => {
-    const isOzelOturum = oturum.ders_tipi === 'Özel';
     const programDers = dersProgrami.find(p => p.sinif_id === oturum.sinif_id);
     const sinifRenk = programDers?.renk || (isOzelOturum ? 'purple' : 'indigo');
     const renkObj = RENK_OPTIONS.find(r => r.value === sinifRenk) || RENK_OPTIONS.find(r => r.value === 'indigo');
@@ -1364,6 +1497,68 @@ const Yoklama = () => {
  ))}
  </tbody>
  </table>
+ </div>
+
+ {/* MOBİL OTURUM ÖĞRENCİ KARTLARI */}
+ <div className="md:hidden p-3 space-y-2.5 border-t border-slate-200 dark:border-slate-700/50">
+ {oturum.items.map(item => (
+ <div key={item.id} className="rounded-2xl p-3 bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/50 space-y-2">
+ <div className="font-bold text-xs text-slate-800 dark:text-slate-100">
+ {item.ogrenci_adi || 'İsimsiz Öğrenci'}
+ </div>
+
+ <div className="flex flex-wrap items-center gap-1.5">
+ <button
+ type="button"
+ onClick={() => handleUpdateHistoryStudentStatus(oturum, item, 'Geldi')}
+ className={`flex-1 min-w-[72px] px-2.5 py-1.5 rounded-full text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+ item.durum === 'Geldi'
+ ? 'bg-[#2eb82e] hover:bg-[#269926] text-white border-transparent shadow-sm'
+ : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+ }`}
+ >
+ <CheckCircle2 className="w-3 h-3" />
+ <span>Geldi</span>
+ </button>
+
+ <button
+ type="button"
+ onClick={() => handleUpdateHistoryStudentStatus(oturum, item, 'Gelmedi')}
+ className={`flex-1 min-w-[72px] px-2.5 py-1.5 rounded-full text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+ item.durum === 'Gelmedi'
+ ? 'bg-rose-600 hover:bg-rose-700 text-white border-transparent shadow-sm'
+ : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+ }`}
+ >
+ <XCircle className="w-3 h-3" />
+ <span>Gelmedi</span>
+ </button>
+
+ <button
+ type="button"
+ onClick={() => handleUpdateHistoryStudentStatus(oturum, item, 'Mazeretli')}
+ className={`w-full sm:w-auto flex-1 min-w-[96px] px-2.5 py-1.5 rounded-full text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+ item.durum === 'Mazeretli' || item.durum === 'Mazeret'
+ ? (isOzelOturum ? 'bg-purple-600 hover:bg-purple-700 text-white border-transparent shadow-sm' : 'bg-[#0284c7] hover:bg-[#026aa3] text-white border-transparent shadow-sm')
+ : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+ }`}
+ >
+ <AlertCircle className="w-3 h-3" />
+ <span>{isOzelOturum ? 'Mazeretli (Hak Düşmez)' : 'Mazeretli'}</span>
+ </button>
+ </div>
+
+ {item.aciklama && (
+ <div className="pt-0.5">
+ <span className={`inline-block px-2.5 py-1 rounded-2xl text-[11px] font-semibold text-white shadow-sm break-words ${
+ item.aciklama.includes('TELAFİ') ? 'bg-rose-600' : 'bg-[#0284c7]'
+ }`}>
+ {item.aciklama}
+ </span>
+ </div>
+ )}
+ </div>
+ ))}
  </div>
  </div>
  </div>
