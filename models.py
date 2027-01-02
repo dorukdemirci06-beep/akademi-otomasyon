@@ -270,7 +270,6 @@ class Derslik(Base):
     ad = Column(String, nullable=False, index=True)
     kapasite = Column(Integer, default=20)
     akademi_adi = Column(String, nullable=True, default="Test1", index=True)
-    silindi = Column(Boolean, default=False)
 
 class Ogretmen(Base):
     __tablename__ = "ogretmenler"
