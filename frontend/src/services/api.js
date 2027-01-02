@@ -57,7 +57,8 @@ API.get = async (url, config) => {
                   ogrenci_id: ogrenciId,
                   sinif_id: s.id,
                   kalan_ders_hakki: os.kalan_ders_hakki ?? 0,
-                  burslu: !!os.burslu
+                  burslu: !!os.burslu,
+                  durum: os.durum || 'Aktif'
               };
           }).filter(Boolean);
           return { data: siniflar };
@@ -68,7 +69,7 @@ API.get = async (url, config) => {
             const osForOgr = archive.ogrenci_siniflar.filter(os => os.ogrenci_id === o.id);
             const ogrenciSiniflari = osForOgr.map(os => {
                 const s = archive.siniflar.find(cl => cl.id === os.sinif_id);
-                return s ? { id: s.id, sinif_id: s.id, sinif_adi: s.sinif_adi, kalan_ders_hakki: os.kalan_ders_hakki ?? 0, burslu: !!os.burslu } : null;
+                return s ? { id: s.id, sinif_id: s.id, sinif_adi: s.sinif_adi, kalan_ders_hakki: os.kalan_ders_hakki ?? 0, burslu: !!os.burslu, durum: os.durum || 'Aktif' } : null;
             }).filter(Boolean);
             const bursluSiniflar = ogrenciSiniflari.filter(s => s.burslu).map(s => s.sinif_adi);
             const bursluMu = bursluSiniflar.length > 0;
@@ -352,7 +353,7 @@ export const deleteOdeme = (id) => API.delete(`/odemeler/${id}`);
 export const odemeGeriAl = (id) => API.put(`/odemeler/${id}/geri-al`);
 export const kaydetOgrenciSinif = (params) => API.post('/ogrenci-sinif/', null, { params });
 export const updateOgrenciSinifBurs = (id, burslu) => API.put(`/ogrenci-sinif/${id}/burs`, { burslu });
-export const deleteOgrenciSinif = (id) => API.delete(`/ogrenci-sinif/${id}`);
+export const deleteOgrenciSinif = (id, permanent = false) => API.delete(`/ogrenci-sinif/${id}`, permanent ? { params: { permanent: true } } : undefined);
 
 // Ön Kayıt Endpointleri (CACHED)
 export const getOnKayitlar = (bypass = false) => withCache('/on-kayitlar/', () => API.get('/on-kayitlar/'), bypass);

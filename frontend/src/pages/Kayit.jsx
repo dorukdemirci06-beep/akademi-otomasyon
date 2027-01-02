@@ -135,38 +135,25 @@ const Kayit = () => {
  }
  };
 
- const loadRelatedDataInBackground = async (list) => {
- // Arka planda her öğrenci için kayıtlı sınıfları getir
- let updated = false;
- for (let o of list) {
- if (o.siniflar !== undefined) continue; // Daha önce yüklendiyse (cache'de varsa) atla!
- try {
- const sinifRes = await getOgrenciSiniflar(o.id);
- o.siniflar = sinifRes.data || [];
- updated = true;
- } catch {
- o.siniflar = [];
- updated = true;
- }
- }
- if (updated) {
- setOgrenciler([...list]);
- }
+ const getSortedSiniflar = (siniflarArr) => {
+   if (!Array.isArray(siniflarArr)) return [];
+   return [...siniflarArr].sort((a, b) => {
+     const aPasif = (a?.durum || 'Aktif') === 'Pasif' ? 1 : 0;
+     const bPasif = (b?.durum || 'Aktif') === 'Pasif' ? 1 : 0;
+     return aPasif - bPasif;
+   });
  };
 
  const fetchOgrenciler = async (silent = false) => {
  try {
  if (!silent && ogrenciler.length === 0) setLoading(true);
- const res = await getOgrenciler();
- const list = res.data || [];
- 
- // 1. Listeyi hemen yükle
- setOgrenciler([...list]);
- setLoading(false); // Listeyi anında göster
- 
- // 2. Genişletilmiş ve ek verileri arka planda yükle
- loadRelatedDataInBackground(list);
-
+ const res = await getOgrenciler(undefined, true);
+ const list = (res.data || []).map((o) => ({
+   ...o,
+   siniflar: getSortedSiniflar(o.siniflar),
+ }));
+ setOgrenciler(list);
+ setLoading(false);
  } catch (err) {
  console.error('Öğrenciler getirilemedi:', err);
  setLoading(false);
@@ -296,15 +283,19 @@ const Kayit = () => {
  };
 
  const handleRemoveFromSinif = (ogrenci, sinifItem) => {
+ const isPasif = (sinifItem.durum || 'Aktif') === 'Pasif';
  openConfirm({
- title: 'Dersten Çıkarma Onayı',
- message: `"${ogrenci.isim} ${ogrenci.soyisim}" isimli öğrenciyi "${sinifItem.sinif_adi}" dersinden çıkarmak istediğinize emin misiniz?`,
+ title: isPasif ? 'Pasif Ders Kaydını Kalıcı Sil' : 'Dersi Pasife Al',
+ message: isPasif
+ ? `"${ogrenci.isim} ${ogrenci.soyisim}" öğrencisinin pasif durumdaki "${sinifItem.sinif_adi}" kaydını listeden tamamen silmek istediğinize emin misiniz?`
+ : `"${ogrenci.isim} ${ogrenci.soyisim}" isimli öğrenciyi "${sinifItem.sinif_adi}" dersinde pasife almak istediğinize emin misiniz? Yoklama listesinden çıkarılacak ve bu derste 'Pasif' olarak görünecektir.`,
  type: 'danger',
- confirmText: 'Dersten Çıkar',
+ confirmText: isPasif ? 'Kalıcı Sil' : 'Pasife Al',
  onConfirm: async () => {
  try {
- await deleteOgrenciSinif(sinifItem.id);
- fetchOgrenciler();
+ await deleteOgrenciSinif(sinifItem.id, isPasif);
+ fetchOgrenciler(true);
+ showToast(isPasif ? `"${sinifItem.sinif_adi}" kaydı kalıcı olarak silindi.` : `"${sinifItem.sinif_adi}" dersi pasife alındı.`);
  } catch (err) {
  console.error('Dersten çıkarma hatası:', err);
  }
@@ -610,20 +601,29 @@ const Kayit = () => {
  <td className="py-3 px-3">
  {o.siniflar && o.siniflar.length > 0 ? (
  <div className="flex items-center flex-wrap gap-1.5">
- {o.siniflar.slice(0, 2).map((s) => (
- <span key={s.id} title={s.sinif_adi} className="text-emerald-700 dark:text-emerald-400 border-transparent text-xs px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 max-w-full">
+ {getSortedSiniflar(o.siniflar).slice(0, 2).map((s) => {
+ const isSinifPasif = (s.durum || 'Aktif') === 'Pasif';
+ return (
+ <span key={s.id} title={s.sinif_adi} className={`${isSinifPasif ? 'text-slate-500 dark:text-slate-400' : 'text-emerald-700 dark:text-emerald-400'} border-transparent text-xs px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 max-w-full`}>
  <span className="truncate max-w-[170px]">{s.sinif_adi}</span>
- {s.burslu && (
+ {!isSinifPasif && s.burslu && (
  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-0.5 shadow-sm shrink-0">
  <Award className="w-2.5 h-2.5" />
  <span>Burslu</span>
  </span>
  )}
+ {isSinifPasif ? (
+ <span className="px-2 py-0.5 rounded-full text-[10px] font-black border-transparent shrink-0 bg-slate-500 dark:bg-slate-600 text-white shadow-sm">
+ Pasif
+ </span>
+ ) : (
  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border-transparent shrink-0 ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
  {s.kalan_ders_hakki} Hak
  </span>
+ )}
  </span>
- ))}
+ );
+ })}
  {o.siniflar.length > 2 && (
  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded-full shrink-0">
  +{o.siniflar.length - 2} Ders
@@ -786,11 +786,13 @@ const Kayit = () => {
  
  {o.siniflar && o.siniflar.length > 0 ? (
  <div className="space-y-1.5">
- {o.siniflar.map((s) => (
- <div key={s.id} className="flex justify-between items-center p-2 rounded-full border">
+ {getSortedSiniflar(o.siniflar).map((s) => {
+ const isSinifPasif = (s.durum || 'Aktif') === 'Pasif';
+ return (
+ <div key={s.id} className={`flex justify-between items-center p-2 rounded-full border ${isSinifPasif ? 'opacity-80 border-slate-300/60 dark:border-slate-700/70' : ''}`}>
  <div className="flex items-center gap-1.5 flex-wrap">
- <span className="font-bold text-slate-800 dark:text-slate-200">{s.sinif_adi}</span>
- {s.burslu && (
+ <span className={`font-bold ${isSinifPasif ? 'text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>{s.sinif_adi}</span>
+ {!isSinifPasif && s.burslu && (
  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-1 shadow-sm">
  <Award className="w-3 h-3" />
  <span>Burslu</span>
@@ -798,20 +800,27 @@ const Kayit = () => {
  )}
  </div>
  <div className="flex items-center gap-2">
+ {isSinifPasif ? (
+ <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border-transparent bg-slate-500 dark:bg-slate-600 text-white shadow-sm">
+ Pasif
+ </span>
+ ) : (
  <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
  {s.kalan_ders_hakki} Ders Hakkı
  </span>
+ )}
  <button
  type="button"
  onClick={() => handleRemoveFromSinif(o, s)}
  className="dark: dark: p-1 rounded transition cursor-pointer bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm"
- title={`Öğrenciyi "${s.sinif_adi}" dersinden çıkar`}
+ title={isSinifPasif ? `"${s.sinif_adi}" pasif kaydını kalıcı sil` : `Öğrenciyi "${s.sinif_adi}" dersinde pasife al`}
  >
  <X className="w-3.5 h-3.5" />
  </button>
  </div>
  </div>
- ))}
+ );
+ })}
  </div>
  ) : (
  <p className="text-slate-400 dark:text-slate-500 italic text-xs py-2">Henüz tanımlanmış ders kaydı bulunmuyor.</p>
@@ -903,12 +912,16 @@ const Kayit = () => {
            {!isExpanded && (
              <div className="flex items-center gap-1.5 flex-wrap pt-1">
                {o.siniflar && o.siniflar.length > 0 ? (
-                 o.siniflar.slice(0, 2).map((s) => (
-                   <span key={s.id} className="text-emerald-700 border-transparent text-[10px] px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-1">
-                     <span>{s.sinif_adi}</span>
-                     {s.burslu && <span className="px-1.5 py-0.2 rounded-full bg-violet-600 text-white text-[9px] font-extrabold">Burslu</span>}
-                   </span>
-                 ))
+                 getSortedSiniflar(o.siniflar).slice(0, 2).map((s) => {
+                   const isSinifPasif = (s.durum || 'Aktif') === 'Pasif';
+                   return (
+                     <span key={s.id} className={`${isSinifPasif ? 'text-slate-500 dark:text-slate-400' : 'text-emerald-700'} border-transparent text-[10px] px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-1`}>
+                       <span>{s.sinif_adi}</span>
+                       {!isSinifPasif && s.burslu && <span className="px-1.5 py-0.2 rounded-full bg-violet-600 text-white text-[9px] font-extrabold">Burslu</span>}
+                       {isSinifPasif && <span className="px-1.5 py-0.2 rounded-full bg-slate-500 text-white text-[9px] font-extrabold">Pasif</span>}
+                     </span>
+                   );
+                 })
                ) : <span className="text-[10px] text-slate-400 italic">Ders yok</span>}
              </div>
            )}
@@ -961,21 +974,30 @@ const Kayit = () => {
 
                <div className="space-y-2">
                  <strong className="text-emerald-600 block border-b pb-1">Kayıtlı Dersler</strong>
-                 {o.siniflar && o.siniflar.length > 0 ? o.siniflar.map(s => (
+                 {o.siniflar && o.siniflar.length > 0 ? getSortedSiniflar(o.siniflar).map(s => {
+                   const isSinifPasif = (s.durum || 'Aktif') === 'Pasif';
+                   return (
                    <div key={s.id} className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 p-2 rounded border">
                      <div className="flex items-center gap-1.5 flex-wrap">
-                       <span className="font-bold">{s.sinif_adi}</span>
-                       {s.burslu && (
+                       <span className={`font-bold ${isSinifPasif ? 'text-slate-500 dark:text-slate-400' : ''}`}>{s.sinif_adi}</span>
+                       {!isSinifPasif && s.burslu && (
                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-violet-600 text-white inline-flex items-center gap-0.5">
                            <Award className="w-2.5 h-2.5" /> Burslu
                          </span>
                        )}
                      </div>
-                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
-                       {s.kalan_ders_hakki} Hak
-                     </span>
+                     {isSinifPasif ? (
+                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-500 text-white shadow-sm">
+                         Pasif
+                       </span>
+                     ) : (
+                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border-transparent ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600 hover:bg-rose-700 transition-colors text-white border-transparent shadow-sm' : 'bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm'}`}>
+                         {s.kalan_ders_hakki} Hak
+                       </span>
+                     )}
                    </div>
-                 )) : <span className="text-slate-400 italic">Ders kaydı yok</span>}
+                   );
+                 }) : <span className="text-slate-400 italic">Ders kaydı yok</span>}
                </div>
 
                {/* İşlemler (Mobil) */}

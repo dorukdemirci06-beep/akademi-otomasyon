@@ -87,19 +87,20 @@ class Ogrenci(Base):
     @property
     def burslu_siniflar(self):
         if self.siniflar:
-            return [s.sinif.sinif_adi for s in self.siniflar if bool(s.burslu) and s.sinif]
+            return [s.sinif.sinif_adi for s in self.siniflar if (s.durum or "Aktif") != "Pasif" and bool(s.burslu) and s.sinif]
         return []
 
     @property
     def burslu_mu(self):
         if self.siniflar:
-            return any(bool(s.burslu) for s in self.siniflar)
+            return any((s.durum or "Aktif") != "Pasif" and bool(s.burslu) for s in self.siniflar)
         return False
 
     @property
     def tum_siniflar_burslu_mu(self):
         if self.siniflar:
-            return all(bool(s.burslu) for s in self.siniflar)
+            aktif = [s for s in self.siniflar if (s.durum or "Aktif") != "Pasif"]
+            return len(aktif) > 0 and all(bool(s.burslu) for s in aktif)
         return False
 
 class SinifKategori(Base):
@@ -121,6 +122,7 @@ class Sinif(Base):
     derslik_id = Column(Integer, ForeignKey("derslikler.id"), nullable=True)
     kapasite = Column(Integer, default=20)
     akademi_adi = Column(String, nullable=True, default="Test1", index=True)
+    silindi = Column(Boolean, default=False)
 
     # İlişkiler
     ogrenciler = relationship("OgrenciSinif", back_populates="sinif")
@@ -140,10 +142,15 @@ class OgrenciSinif(Base):
     sinif_id = Column(Integer, ForeignKey("siniflar.id"))
     kalan_ders_hakki = Column(Integer, default=0)
     burslu = Column(Boolean, default=False)
+    durum = Column(String, default="Aktif") # Aktif, Pasif
 
     # İlişkiler
     ogrenci = relationship("Ogrenci", back_populates="siniflar")
     sinif = relationship("Sinif", back_populates="ogrenciler")
+
+    @property
+    def sinif_adi(self):
+        return self.sinif.sinif_adi if self.sinif else None
 
 class Odeme(Base):
     __tablename__ = "odemeler"
@@ -263,6 +270,7 @@ class Derslik(Base):
     ad = Column(String, nullable=False, index=True)
     kapasite = Column(Integer, default=20)
     akademi_adi = Column(String, nullable=True, default="Test1", index=True)
+    silindi = Column(Boolean, default=False)
 
 class Ogretmen(Base):
     __tablename__ = "ogretmenler"

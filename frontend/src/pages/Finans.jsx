@@ -1680,20 +1680,30 @@ const Finans = () => {
  <BookOpen className="w-3.5 h-3.5 text-violet-500" />
  <span>Kayıtlı Branşlar & Burs:</span>
  </span>
- {selectedOgrenciSiniflari.map((s) => (
+ {selectedOgrenciSiniflari.map((s) => {
+ const isSinifPasif = (s.durum || 'Aktif') === 'Pasif';
+ return (
  <div
  key={s.id}
  className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold transition ${
- s.burslu
+ isSinifPasif
+ ? 'bg-slate-100/80 dark:bg-slate-800/40 border-slate-300/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400'
+ : s.burslu
  ? 'bg-violet-500/15 border-violet-500/40 text-violet-700 dark:text-violet-300'
  : 'bg-white dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
  }`}
  >
  <span>{s.sinif_adi}</span>
+ {isSinifPasif ? (
+ <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black text-white bg-slate-500">
+ Pasif
+ </span>
+ ) : (
  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black text-white ${Number(s.kalan_ders_hakki) < 0 ? 'bg-rose-600' : 'bg-[#2eb82e]'}`}>
  {s.kalan_ders_hakki} Hak
  </span>
- {s.burslu ? (
+ )}
+ {!isSinifPasif && (s.burslu ? (
  <button
  type="button"
  onClick={() => handleToggleSinifBurs(s)}
@@ -1713,9 +1723,10 @@ const Finans = () => {
  >
  Burslu Yap
  </button>
- )}
- </div>
  ))}
+ </div>
+ );
+ })}
  </div>
  )}
 

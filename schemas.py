@@ -78,6 +78,7 @@ class OgrenciSinifResponse(BaseModel):
     sinif_id: int
     kalan_ders_hakki: int
     burslu: bool = False
+    durum: Optional[str] = "Aktif"
     sinif_adi: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -164,6 +165,7 @@ class OgrenciResponse(OgrenciBase):
     gecikmis_odeme_var_mi: Optional[bool] = False
     en_yakin_vade_tarihi: Optional[datetime] = None
     sinif_isimleri: Optional[List[str]] = []
+    siniflar: Optional[List[OgrenciSinifResponse]] = []
     burslu_mu: Optional[bool] = False
     tum_siniflar_burslu_mu: Optional[bool] = False
     burslu_siniflar: Optional[List[str]] = []

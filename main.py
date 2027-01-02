@@ -214,10 +214,21 @@ def ensure_schema_columns():
                 os_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(ogrenci_sinif)")).fetchall()]
                 if "burslu" not in os_cols:
                     conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN burslu BOOLEAN DEFAULT 0;"))
+                if "durum" not in os_cols:
+                    conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN durum VARCHAR DEFAULT 'Aktif';"))
                 conn.execute(text("UPDATE ogrenci_sinif SET burslu = 0 WHERE burslu IS NULL;"))
+                conn.execute(text("UPDATE ogrenci_sinif SET durum = 'Aktif' WHERE durum IS NULL OR TRIM(durum) = '';"))
+                s_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(siniflar)")).fetchall()]
+                if "silindi" not in s_cols:
+                    conn.execute(text("ALTER TABLE siniflar ADD COLUMN silindi BOOLEAN DEFAULT 0;"))
+                conn.execute(text("UPDATE siniflar SET silindi = 0 WHERE silindi IS NULL;"))
             else:
                 conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN IF NOT EXISTS burslu BOOLEAN DEFAULT FALSE;"))
+                conn.execute(text("ALTER TABLE ogrenci_sinif ADD COLUMN IF NOT EXISTS durum VARCHAR DEFAULT 'Aktif';"))
                 conn.execute(text("UPDATE ogrenci_sinif SET burslu = FALSE WHERE burslu IS NULL;"))
+                conn.execute(text("UPDATE ogrenci_sinif SET durum = 'Aktif' WHERE durum IS NULL OR TRIM(durum) = '';"))
+                conn.execute(text("ALTER TABLE siniflar ADD COLUMN IF NOT EXISTS silindi BOOLEAN DEFAULT FALSE;"))
+                conn.execute(text("UPDATE siniflar SET silindi = FALSE WHERE silindi IS NULL;"))
             conn.execute(text("UPDATE odemeler SET akademi_adi = ogrenciler.akademi_adi FROM ogrenciler WHERE odemeler.ogrenci_id = ogrenciler.id AND odemeler.akademi_adi IS DISTINCT FROM ogrenciler.akademi_adi;"))
             conn.execute(text("""
                 INSERT INTO odemeler (ogrenci_id, tutar, tarih, odeme_yontemi, odeme_turu, durum, odeme_periyodu, taksit_sayisi, taksit_no, aciklama, akademi_adi)
@@ -350,7 +361,8 @@ def create_ogrenci(
     if sinif_adi:
         db_sinif = db.query(models.Sinif).filter(
             models.Sinif.sinif_adi == sinif_adi,
-            models.Sinif.akademi_adi == aktif_akademi
+            models.Sinif.akademi_adi == aktif_akademi,
+            or_(models.Sinif.silindi == False, models.Sinif.silindi == None)
         ).first()
 
 
@@ -588,6 +600,7 @@ def get_ogrenci_siniflar(
             sinif_id=item.sinif_id,
             kalan_ders_hakki=item.kalan_ders_hakki,
             burslu=bool(item.burslu),
+            durum=item.durum or "Aktif",
             sinif_adi=sinif_adi
         ))
     return res
@@ -616,7 +629,8 @@ def kaydet_ogrenci_sinif(
         aktif_akademi = current_user.akademi_adi or ogrenci.akademi_adi or "Test1"
         db_sinif = db.query(models.Sinif).filter(
             models.Sinif.sinif_adi == sinif_name,
-            models.Sinif.akademi_adi == aktif_akademi
+            models.Sinif.akademi_adi == aktif_akademi,
+            or_(models.Sinif.silindi == False, models.Sinif.silindi == None)
         ).first()
         if not db_sinif:
             db_sinif = models.Sinif(sinif_adi=sinif_name, kapasite=20, akademi_adi=aktif_akademi)
@@ -636,10 +650,12 @@ def kaydet_ogrenci_sinif(
         ogrenci_sinif = models.OgrenciSinif(
             ogrenci_id=ogrenci.id,
             sinif_id=db_sinif.id,
-            kalan_ders_hakki=data.kalan_ders_hakki
+            kalan_ders_hakki=data.kalan_ders_hakki,
+            durum="Aktif"
         )
         db.add(ogrenci_sinif)
     else:
+        ogrenci_sinif.durum = "Aktif"
         ogrenci_sinif.kalan_ders_hakki += data.kalan_ders_hakki
 
     db.commit()
@@ -651,6 +667,7 @@ def kaydet_ogrenci_sinif(
         sinif_id=ogrenci_sinif.sinif_id,
         kalan_ders_hakki=ogrenci_sinif.kalan_ders_hakki,
         burslu=bool(ogrenci_sinif.burslu),
+        durum=ogrenci_sinif.durum or "Aktif",
         sinif_adi=db_sinif.sinif_adi
     )
 
@@ -679,21 +696,27 @@ def update_ogrenci_sinif_burs(
         sinif_id=rec.sinif_id,
         kalan_ders_hakki=rec.kalan_ders_hakki,
         burslu=bool(rec.burslu),
+        durum=rec.durum or "Aktif",
         sinif_adi=rec.sinif.sinif_adi if rec.sinif else None
     )
 
 @app.delete("/ogrenci-sinif/{id}", status_code=status.HTTP_200_OK)
 def delete_ogrenci_sinif(
-    id: int, 
+    id: int,
+    permanent: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: models.Kullanici = Depends(get_current_user)
 ):
     rec = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.id == id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Öğrenci ders kaydı bulunamadı.")
+    if not permanent and (rec.durum or "Aktif") != "Pasif":
+        rec.durum = "Pasif"
+        db.commit()
+        return {"mesaj": "Öğrenci derste pasife alındı.", "durum": "Pasif"}
     db.delete(rec)
     db.commit()
-    return {"mesaj": "Öğrenci dersten başarıyla çıkarıldı."}
+    return {"mesaj": "Öğrenci ders kaydı kalıcı olarak silindi.", "durum": "Silindi"}
 
 
 # ==================== SINIF KATEGORİ (DAL) ENDPOINTLERİ ====================
@@ -722,6 +745,8 @@ def get_sinif_ogrenci_isimleri(sinif_obj) -> List[str]:
     aktif_names = []
     all_names = []
     for rel in rels:
+        if (getattr(rel, "durum", None) or "Aktif") == "Pasif":
+            continue
         ogr = getattr(rel, "ogrenci", None)
         if not ogr:
             continue
@@ -1078,7 +1103,7 @@ def get_siniflar(
         joinedload(models.Sinif.derslik),
         joinedload(models.Sinif.ogrenciler).joinedload(models.OgrenciSinif.ogrenci),
         joinedload(models.Sinif.ders_programi).joinedload(models.DersProgrami.derslik)
-    )
+    ).filter(or_(models.Sinif.silindi == False, models.Sinif.silindi == None))
     if current_user.akademi_adi:
         query = query.filter(models.Sinif.akademi_adi == current_user.akademi_adi)
     siniflar = query.all()
@@ -1086,7 +1111,7 @@ def get_siniflar(
     
     res = []
     for s in siniflar:
-        count = len(s.ogrenciler or [])
+        count = sum(1 for rel in (s.ogrenciler or []) if (getattr(rel, "durum", None) or "Aktif") != "Pasif")
         ogrenci_isimleri = get_sinif_ogrenci_isimleri(s)
         ders_tipi = kat_tip_map.get((s.kategori or "").strip().lower(), "Grup")
         gorunen_ad = compute_sinif_gorunen_ad(s.sinif_adi, s.kategori, ders_tipi, ogrenci_isimleri)
@@ -1160,7 +1185,7 @@ def update_sinif(
     if "kapasite" in update_data and update_data["kapasite"]:
         sinif.kapasite = update_data["kapasite"]
 
-    count = len(sinif.ogrenciler or [])
+    count = sum(1 for rel in (sinif.ogrenciler or []) if (getattr(rel, "durum", None) or "Aktif") != "Pasif")
     ogrenci_isimleri = get_sinif_ogrenci_isimleri(sinif)
     s_derslik_adi = sinif.derslik.ad if sinif.derslik else None
     s_id = sinif.id
@@ -1204,7 +1229,10 @@ def get_sinif_ogrencileri(
     if not sinif:
         raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
 
-    ogrenci_siniflar = db.query(models.OgrenciSinif).options(joinedload(models.OgrenciSinif.ogrenci)).filter(models.OgrenciSinif.sinif_id == sinif_id).all()
+    ogrenci_siniflar = db.query(models.OgrenciSinif).options(joinedload(models.OgrenciSinif.ogrenci)).filter(
+        models.OgrenciSinif.sinif_id == sinif_id,
+        or_(models.OgrenciSinif.durum == None, models.OgrenciSinif.durum != "Pasif")
+    ).all()
 
     ogrenciler = []
     for item in ogrenci_siniflar:
@@ -1247,14 +1275,37 @@ def delete_sinif(
     if not sinif:
         raise HTTPException(status_code=404, detail="Sınıf bulunamadı.")
 
-    # İlişkili OgrenciSinif, Yoklama ve DersProgrami kayıtlarını sil
-    db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == sinif_id).delete()
-    db.query(models.Yoklama).filter(models.Yoklama.sinif_id == sinif_id).delete()
+    # 1. Ders programı saatlerini kaldır (haftalık programdan ve aktif listeden düşsün)
     db.query(models.DersProgrami).filter(models.DersProgrami.sinif_id == sinif_id).delete()
 
-    db.delete(sinif)
+    # 2. Bu sınıftaki tüm öğrencileri 'Pasif' yap (yoklama listesinde çıkmasın, Kayıtlar'da 'Pasif' görünsün)
+    existing_os = db.query(models.OgrenciSinif).filter(models.OgrenciSinif.sinif_id == sinif_id).all()
+    existing_oids = set()
+    for os_rec in existing_os:
+        os_rec.durum = "Pasif"
+        existing_oids.add(os_rec.ogrenci_id)
+
+    # 3. Sınıfta geçmiş yoklaması olup henüz OgrenciSinif kaydı olmayan öğrencileri de 'Pasif' olarak ekle
+    yok_oids = {
+        row[0] for row in db.query(models.Yoklama.ogrenci_id).filter(models.Yoklama.sinif_id == sinif_id).distinct().all()
+        if row[0] is not None
+    }
+    for oid in yok_oids - existing_oids:
+        db.add(models.OgrenciSinif(
+            ogrenci_id=oid,
+            sinif_id=sinif_id,
+            kalan_ders_hakki=0,
+            burslu=False,
+            durum="Pasif"
+        ))
+
+    # 4. Geçmiş yoklama veya pasif öğrenci kaydı varsa sınıfı gizle (silindi=True); tamamen boşsa kalıcı sil
+    if existing_os or yok_oids:
+        sinif.silindi = True
+    else:
+        db.delete(sinif)
     db.commit()
-    return {"mesaj": "Sınıf başarıyla silindi."}
+    return {"mesaj": "Sınıf kaldırıldı ve ilgili öğrenciler bu derste pasife alındı."}
 
 
 # ==================== ÖDEME (FİNANS) ENDPOINTLERİ ====================

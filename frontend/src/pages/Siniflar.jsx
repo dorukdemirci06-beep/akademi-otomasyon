@@ -473,7 +473,7 @@ const Siniflar = () => {
            await deleteOgrenciSinif(existing.ogrenci_sinif_id);
            setEditSinifOgrencileri(prev => prev.filter(item => Number(item.ogrenci_id) !== Number(ogrenci.id)));
            setSiniflarList(prev => prev.map(s => s.id === sinifId ? { ...s, ogrenci_sayisi: Math.max(0, (s.ogrenci_sayisi || 1) - 1) } : s));
-           showToast(`"${ogrenci.isim} ${ogrenci.soyisim}" sınıftan çıkarıldı.`);
+           showToast(`"${ogrenci.isim} ${ogrenci.soyisim}" bu derste pasife alındı ve yoklama listesinden çıkarıldı.`);
            fetchSiniflarModal(true);
          } catch (err) {
            showToast(err.response?.data?.detail || 'Öğrenci sınıftan çıkarılamadı.', 'error');
@@ -692,7 +692,7 @@ const Siniflar = () => {
  const handleDeleteSinif = (id, name) => {
  openConfirm({
  title: 'Sınıf Silme Onayı',
- message: `"${name}" sınıfını ve tüm ilişkili kayıtları silmek istediğinize emin misiniz?`,
+ message: `"${name}" sınıfı listeden ve ders programından kaldırılacak; bu dersteki öğrenciler yoklama listesinden çıkarılıp Kayıtlar ekranında 'Pasif' olarak görünecektir (geçmiş yoklamalar korunur). Devam etmek istiyor musunuz?`,
  type: 'danger',
  confirmText: 'Sınıfı Sil',
  onConfirm: async () => {
@@ -700,7 +700,7 @@ const Siniflar = () => {
  setSinifCount(prev => Math.max(0, prev - 1));
  try {
  await deleteSinif(id);
- showToast(`"${name}" sınıfı başarıyla silindi.`);
+ showToast(`"${name}" sınıfı kaldırıldı ve ilgili öğrenciler bu derste pasife alındı.`);
  } catch (err) {
  console.error('Sınıf silinemedi:', err);
  fetchSiniflarModal(true);
