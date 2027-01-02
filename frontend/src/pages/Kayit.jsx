@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Search, UserMinus, UserCheck, BookPlus, ArrowUpDown, Users, UserX, X,
- ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2, FileText, Award } from 'lucide-react';
+ ChevronDown, ChevronUp, BookOpen, User, Phone, Mail, MapPin, Heart, Sparkles, MessageCircle, Trash2, FileText, Award, Edit } from 'lucide-react';
 import { getOgrenciler, createOgrenci, deleteOgrenci, updateOgrenciDurum, updateOgrenciInfo, kaydetOgrenciSinif, getOgrenciSiniflar, getSiniflar, deleteOgrenciSinif } from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -70,6 +70,7 @@ const Kayit = () => {
  const [activeTab, setActiveTab] = useState('Aktif'); // 'Aktif' veya 'Pasif'
  const [sortOption, setSortOption] = useState('isim_asc');
  const [showModal, setShowModal] = useState(false);
+ const [isEditMode, setIsEditMode] = useState(false);
  const [isEditing, setIsEditing] = useState(false);
  const [editId, setEditId] = useState(null);
  const [showEkDersModal, setShowEkDersModal] = useState(false);
@@ -361,6 +362,20 @@ const Kayit = () => {
  <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Kayıt Modülü & Öğrenci Yönetimi</h1>
  <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Yeni öğrenci kaydı oluşturun veya aktif / pasif öğrencileri yönetin.</p>
  </div>
+ <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+ <button
+ type="button"
+ onClick={() => setIsEditMode(prev => !prev)}
+ className={`px-4 py-2.5 font-bold text-sm rounded-full transition transform hover:-translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer ${
+   isEditMode
+     ? 'bg-[#2eb82e] text-white ring-2 ring-[#2eb82e]/50 shadow-lg shadow-[#2eb82e]/25'
+     : 'neo-button text-slate-700 dark:text-slate-200 hover:text-[#2eb82e]'
+ }`}
+ title="Öğrencileri seçerek bilgilerini düzenleyin"
+ >
+ <Edit className="w-4 h-4" />
+ <span>{isEditMode ? 'Düzenlemeyi Bitir' : 'Düzenle'}</span>
+ </button>
  <button
  onClick={() => {
  setIsEditing(false);
@@ -373,6 +388,7 @@ const Kayit = () => {
  <UserPlus className="w-4 h-4" />
  <span>Yeni Öğrenci Ekle</span>
  </button>
+ </div>
  </div>
 
  {/* Main Student List Table */}
@@ -451,6 +467,23 @@ const Kayit = () => {
  </div>
  </div>
 
+ {/* Edit Mode Banner */}
+ {isEditMode && (
+ <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+ <span className="flex items-center gap-2">
+ <Edit className="w-4 h-4 shrink-0 animate-pulse" />
+ <span>Düzenleme modu aktif: Bilgilerini düzenlemek istediğiniz öğrencinin üzerine tıklayın.</span>
+ </span>
+ <button
+ type="button"
+ onClick={() => setIsEditMode(false)}
+ className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+ >
+ Bitir
+ </button>
+ </div>
+ )}
+
  {/* COMPACT & EXPANDABLE ACCORDION TABLE */}
  <div className="hidden md:block w-full">
  <table className="w-full text-left border-collapse">
@@ -494,9 +527,13 @@ const Kayit = () => {
  <React.Fragment key={o.id}>
  {/* COMPACT SINGLE LINE ROW */}
  <tr 
- onClick={() => toggleRowExpand(o.id)}
- className={`group hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer select-none ${
- isExpanded ? ' border-l-4 border-l-[#2eb82e]' : ''
+ onClick={() => (isEditMode ? handleEditOgrenci(o) : toggleRowExpand(o.id))}
+ className={`group transition cursor-pointer select-none ${
+ isEditMode
+ ? 'hover:bg-emerald-500/10 dark:hover:bg-emerald-500/15'
+ : 'hover:bg-black/5 dark:hover:bg-white/5'
+ } ${
+ isExpanded && !isEditMode ? ' border-l-4 border-l-[#2eb82e]' : ''
  }`}
  >
  {/* İsim & Durum */}
@@ -608,6 +645,18 @@ const Kayit = () => {
  {/* İşlemler & Aç/Kapa İkonu */}
  <td className="py-3 px-3 text-right whitespace-nowrap">
  <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+ {isEditMode ? (
+ <button
+ type="button"
+ onClick={() => handleEditOgrenci(o)}
+ className="px-3 py-1.5 text-xs font-bold rounded-full transition-colors inline-flex items-center gap-1.5 cursor-pointer bg-[#2eb82e] hover:bg-[#269926] text-white border-transparent shadow-sm"
+ title="Öğrenciyi Düzenle"
+ >
+ <Edit className="w-3.5 h-3.5" />
+ <span>Düzenle</span>
+ </button>
+ ) : (
+ <>
  <button
  type="button"
  onClick={() => handleEkDersEkle(o)}
@@ -616,16 +665,6 @@ const Kayit = () => {
  >
  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14"/></svg>
  <span className="hidden xl:inline">Ders Ekle</span>
- </button>
-
- <button
- type="button"
- onClick={() => handleEditOgrenci(o)}
- className="px-2 py-1.5 dark: text-xs font-semibold rounded-full transition inline-flex items-center gap-1 -transparent cursor-pointer bg-[#2eb82e] hover:bg-[#269926] transition-colors text-white border-transparent shadow-sm"
- title="Öğrenciyi Düzenle"
- >
- <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
- <span className="hidden xl:inline">Düzenle</span>
  </button>
 
  {o.durum === 'Aktif' ? (
@@ -664,6 +703,8 @@ const Kayit = () => {
  <div className="pl-0.5 text-slate-400 shrink-0">
  {isExpanded ? <ChevronUp className="w-4 h-4 text-[#2eb82e]" /> : <ChevronDown className="w-4 h-4" />}
  </div>
+ </>
+ )}
  </div>
  </td>
  </tr>
@@ -818,8 +859,8 @@ const Kayit = () => {
       }
 
       return (
-        <div key={o.id} className={`neo-card p-4 rounded-xl border space-y-3 shadow-sm transition-all bg-white dark:bg-[#15181e] ${isExpanded ? 'border-emerald-500' : 'border-slate-100 dark:border-slate-800'}`}>
-           <div className="flex justify-between items-center border-b pb-2 border-slate-100 dark:border-slate-800/60" onClick={() => toggleRowExpand(o.id)}>
+        <div key={o.id} onClick={isEditMode ? () => handleEditOgrenci(o) : undefined} className={`neo-card p-4 rounded-xl border space-y-3 shadow-sm transition-all bg-white dark:bg-[#15181e] ${isEditMode ? 'border-emerald-500/50 hover:border-emerald-500 cursor-pointer' : (isExpanded ? 'border-emerald-500' : 'border-slate-100 dark:border-slate-800')}`}>
+           <div className="flex justify-between items-center border-b pb-2 border-slate-100 dark:border-slate-800/60" onClick={() => (isEditMode ? handleEditOgrenci(o) : toggleRowExpand(o.id))}>
              <div className="flex items-center gap-2">
                <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">{o.isim} {o.soyisim}</span>
                {o.durum === 'Pasif' ? (
@@ -835,8 +876,13 @@ const Kayit = () => {
                )}
              </div>
              <div className="flex items-center gap-2">
-               
-               {isExpanded ? <ChevronUp className="w-4 h-4 text-[#2eb82e]" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+               {isEditMode ? (
+                 <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-[#2eb82e] text-white inline-flex items-center gap-1 shadow-sm">
+                   <Edit className="w-2.5 h-2.5" /> Düzenle
+                 </span>
+               ) : (
+                 isExpanded ? <ChevronUp className="w-4 h-4 text-[#2eb82e]" /> : <ChevronDown className="w-4 h-4 text-slate-400" />
+               )}
              </div>
            </div>
 

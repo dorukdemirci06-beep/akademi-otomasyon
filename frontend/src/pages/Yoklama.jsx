@@ -1250,7 +1250,9 @@ const Yoklama = () => {
  )}
 
  {oturum.mazeretCount > 0 && (
- <span className="px-2.5 py-0.5 rounded-full flex items-center gap-1 bg-purple-600 hover:bg-purple-700 transition-colors text-white border-transparent shadow-sm">
+ <span className={`px-2.5 py-0.5 rounded-full flex items-center gap-1 transition-colors text-white border-transparent shadow-sm ${
+   isOzelOturum ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0284c7] hover:bg-[#026aa3]'
+ }`}>
  <AlertCircle className="w-3 h-3" />
  <span>{oturum.mazeretCount} Mazeretli</span>
  </span>
